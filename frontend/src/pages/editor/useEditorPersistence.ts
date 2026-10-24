@@ -362,7 +362,11 @@ export const useEditorPersistence = ({
       setUnsaved(true);
       setAutosaveFailing(true);
       console.error("Failed to save drawing", err);
-      if (autosaveFailureCountRef.current === 0)
+      if (api.isAxiosError(err) && err.response?.status === 404)
+        toast.error("This drawing no longer exists. Changes can't be saved.", {
+          id: "drawing-deleted",
+        });
+      else if (autosaveFailureCountRef.current === 0)
         toast.error("Failed to save changes");
       throw err;
     }
