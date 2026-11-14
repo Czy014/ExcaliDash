@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { Toaster } from "sonner";
+import { InlineEditInput } from "../../components/InlineEditInput";
 import { GridStepSelector } from "../../components/GridStepSelector";
 import type { SaveState } from "./useEditorPersistence";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
@@ -96,9 +97,9 @@ type EditorViewProps = {
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
-  onRenameBlur: () => void;
+  onRenameCancel: () => void;
   onRenameStart: () => void;
-  onRenameSubmit: (event: React.FormEvent) => void;
+  onRenameSubmit: () => void;
   onSetExcalidrawAPI: (api: any) => void;
   gridStep: number;
   onSetGridStep: (gridStep: number) => void;
@@ -133,7 +134,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
-  onRenameBlur,
+  onRenameCancel,
   onRenameStart,
   onRenameSubmit,
   onSetExcalidrawAPI,
@@ -175,17 +176,15 @@ export const EditorView: React.FC<EditorViewProps> = ({
           )}
         </button>
         {isRenaming ? (
-          <form onSubmit={onRenameSubmit}>
-            <input
-              autoFocus
-              type="text"
-              value={newName}
-              onChange={(e) => onNewNameChange(e.target.value)}
-              onBlur={onRenameBlur}
-              className="text-sm font-medium text-gray-900 dark:text-white bg-transparent px-2 py-0.5 border-2 border-indigo-500 rounded-md outline-none min-w-[200px]"
-              style={{ width: `${Math.max(200, newName.length * 9 + 20)}px` }}
-            />
-          </form>
+          <InlineEditInput
+            aria-label="Drawing name"
+            value={newName}
+            onChange={(e) => onNewNameChange(e.target.value)}
+            onCommit={onRenameSubmit}
+            onCancel={onRenameCancel}
+            className="text-sm font-medium text-gray-900 dark:text-white bg-transparent px-2 py-0.5 border-2 border-indigo-500 rounded-md outline-none min-w-[200px]"
+            style={{ width: `${Math.max(200, newName.length * 9 + 20)}px` }}
+          />
         ) : (
           <h1
             className="truncate text-sm font-medium text-gray-900 dark:text-white px-2 py-1 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded cursor-text"

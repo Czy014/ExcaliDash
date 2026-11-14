@@ -366,7 +366,7 @@ const ExcalidrawEditor: React.FC = () => {
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate(libraryPath)}
         onNewNameChange={setNewName}
-        onRenameBlur={() => setIsRenaming(false)}
+        onRenameCancel={() => setIsRenaming(false)}
         onRenameStart={handleRenameStart}
         onRenameSubmit={handleRenameSubmit}
         onSetExcalidrawAPI={setExcalidrawAPI}
