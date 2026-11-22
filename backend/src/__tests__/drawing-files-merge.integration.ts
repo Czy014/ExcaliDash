@@ -1,3 +1,4 @@
+import { config } from "../config";
 import { WORKSPACE_USER_ID } from "../middleware/workspace";
 import { configureSecuritySettings, resetSecuritySettings } from "../security";
 import { encodeSnapshotField } from "../snapshots/snapshotCodec";
@@ -212,6 +213,12 @@ describe("Drawing file save-merge (B2)", () => {
       },
     });
     expect(snapshot.appState.startsWith("br1:")).toBe(true);
+    const list = await request(app).get(`/drawings/${drawing.id}/history`);
+    expect(list.status).toBe(200);
+    expect(list.body.totalCount).toBe(1);
+    expect(list.body.retentionDays).toBe(
+      config.snapshotRetentionMs / (24 * 60 * 60 * 1000),
+    );
     const read = await request(app).get(
       `/drawings/${drawing.id}/history/${snapshot.id}`,
     );
