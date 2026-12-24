@@ -362,7 +362,7 @@ export const appStateSchema = z
     currentItemStrokeColor: z.string().optional().nullable(),
     currentItemBackgroundColor: z.string().optional().nullable(),
     currentItemFillStyle: z
-      .enum(["solid", "hachure", "cross-hatch", "dots"])
+      .enum(["solid", "hachure", "cross-hatch", "zigzag", "dots"])
       .optional()
       .nullable(),
     currentItemStrokeWidth: z
@@ -443,7 +443,7 @@ export const appStateSchema = z
   })
   .catchall(
     z.any().refine((val) => {
-      if (typeof val === "string") {
+      if (typeof val === "string" && val !== "") {
         return sanitizeText(val, 1000);
       }
       return true;
