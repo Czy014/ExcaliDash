@@ -80,7 +80,8 @@ export const useEditorRecovery = ({
       refs.latestAppState.current = appState;
       refs.lastSyncedFiles.current = scene.files;
       refs.lastPersistedFiles.current = scene.files;
-      refs.lastPersistedElements.current = elements;
+      refs.lastPersistedElements.current = structuredClone(elements);
+      refs.lastPersistedAppState.current = appState;
       refs.lastSyncedElementOrderSig.current = computeElementOrderSig(elements);
       refs.currentDrawingVersion.current = scene.version;
       refs.suspiciousBlankLoad.current = false;
@@ -159,12 +160,19 @@ export const useEditorRecovery = ({
       }
       if (operation === "draft" && draft) {
         const serverVersion = refs.currentDrawingVersion.current;
+        const stale =
+          draft.baseVersion === null || draft.baseVersion !== serverVersion;
+        // A later merge must see the draft's edits as edits. The scene an older
+        // draft started from is gone, so then nothing counts as common ground.
+        const base = stale ? [] : refs.lastPersistedElements.current;
+        const baseAppState = stale ? null : refs.lastPersistedAppState.current;
         replaceScene({ ...draft, version: draft.baseVersion });
+        refs.lastPersistedElements.current = base;
+        refs.lastPersistedAppState.current = baseAppState;
         refs.lastPersistedFiles.current = {};
         drafts.dismiss();
         persistence.markChanged();
-        if (draft.baseVersion === null || draft.baseVersion !== serverVersion)
-          persistence.enterConflict();
+        if (stale) persistence.enterConflict();
         return;
       }
       const latest = await api.getDrawing(drawingId);
@@ -190,65 +198,6 @@ export const useEditorRecovery = ({
       if (isCurrent(session, editor)) persistence.setResolutionPending(false);
     }
   };
-
-  useEffect(() => {
-    let cancelled = false;
-    let refreshing = false;
-    const clean = () =>
-      !cancelled &&
-      drafts.ready &&
-      drafts.drafts.length === 0 &&
-      !refs.hasSceneChangesSinceLoad.current &&
-      refs.currentDrawingVersion.current !== null &&
-      persistence.pendingSavesRef.current === 0 &&
-      !persistence.conflictRef.current &&
-      !persistence.resolutionPendingRef.current &&
-      !persistence.historyRestorePendingRef.current;
-    const refresh = async () => {
-      if (!drawingId || refreshing || !clean() || !refs.excalidrawAPI.current)
-        return;
-      refreshing = true;
-      const session = sessionRef.current;
-      const editor = refs.excalidrawAPI.current;
-      const revision = drafts.revision.current;
-      try {
-        const latest = await api.getDrawing(drawingId);
-        if (
-          latest.version === refs.currentDrawingVersion.current ||
-          typeof latest.version !== "number"
-        )
-          return;
-        const files = await rehydrateFilesForExport(
-          latest.files || {},
-          drawingId,
-        );
-        if (
-          !clean() ||
-          !isCurrent(session, editor) ||
-          drafts.revision.current !== revision
-        )
-          return;
-        if (latest.elements.length === 0 && latest.preview) return;
-        replaceScene({ ...latest, files });
-        setDrawingName(latest.name);
-        if (latest.accessLevel) setAccessLevel(latest.accessLevel);
-      } catch {
-        // A failed refresh leaves the loaded scene and its base version intact.
-      } finally {
-        refreshing = false;
-      }
-    };
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  });
 
   return {
     loadLatest: () => resolve("latest"),

@@ -12,6 +12,9 @@ import {
 import type { UploadedFileRefs } from "./shared";
 import { saveDrawingKeepalive } from "./keepaliveSave";
 
+// Leaves room for app state and file references under the 64 KiB limit.
+const KEEPALIVE_SAFE_BYTES = 48 * 1024;
+
 type EditorCommandRefs = {
   canSave: () => boolean;
   historyRestorePending: MutableRefObject<boolean>;
@@ -159,6 +162,33 @@ export const useEditorCommands = ({
     window.addEventListener("pagehide", handlePageHide);
     return () => window.removeEventListener("pagehide", handlePageHide);
   }, [canEdit, drawingId, refs, resolveSafeSnapshot]);
+
+  useEffect(() => {
+    // Browsers cap keepalive bodies at 64 KiB, so closing the page cannot save
+    // a larger scene. Start a normal save and let the browser ask to wait.
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!canEdit || !drawingId || !refs.hasSceneChangesSinceLoad.current)
+        return;
+      const editor = refs.excalidrawAPI.current;
+      if (!editor) return;
+      const elements = editor.getSceneElementsIncludingDeleted();
+      if (
+        refs.canSave() &&
+        new Blob([JSON.stringify(elements)]).size < KEEPALIVE_SAFE_BYTES
+      )
+        return;
+      event.preventDefault();
+      if (refs.canSave())
+        void enqueueSceneSave(
+          drawingId,
+          elements,
+          editor.getAppState(),
+          editor.getFiles() || {},
+        );
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [canEdit, drawingId, enqueueSceneSave, refs]);
 
   const handleRenameSubmit = useCallback(
     async (e: FormEvent) => {

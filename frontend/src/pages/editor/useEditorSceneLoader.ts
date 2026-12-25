@@ -21,6 +21,7 @@ type SceneLoaderParams = {
     lastPersistedFiles: MutableRefObject<Record<string, any>>;
     currentDrawingVersion: MutableRefObject<number | null>;
     lastPersistedElements: MutableRefObject<readonly any[]>;
+    lastPersistedAppState: MutableRefObject<Record<string, any> | null>;
     suspiciousBlankLoad: MutableRefObject<boolean>;
     hasSceneChangesSinceLoad: MutableRefObject<boolean>;
     excalidrawAPI: MutableRefObject<any>;
@@ -85,6 +86,7 @@ export const useEditorSceneLoader = ({
     refs.lastPersistedFiles.current = {};
     refs.currentDrawingVersion.current = null;
     refs.lastPersistedElements.current = [];
+    refs.lastPersistedAppState.current = null;
     refs.suspiciousBlankLoad.current = false;
     refs.hasSceneChangesSinceLoad.current = false;
     refs.excalidrawAPI.current = null;
@@ -145,11 +147,12 @@ export const useEditorSceneLoader = ({
         refs.lastPersistedFiles.current = files;
         refs.currentDrawingVersion.current =
           typeof data.version === "number" ? data.version : null;
-        refs.lastPersistedElements.current = elements;
+        refs.lastPersistedElements.current = structuredClone(elements);
         elements.forEach((element: any) => recordElementVersion(element));
         refs.lastSyncedElementOrderSig.current =
           computeElementOrderSig(elements);
         const persistedAppState = getPersistedAppState(data.appState || {});
+        refs.lastPersistedAppState.current = persistedAppState;
         const hydratedAppState = {
           ...persistedAppState,
           collaborators: new Map(),
@@ -268,6 +271,7 @@ export const useEditorSceneLoader = ({
         refs.lastPersistedFiles.current = {};
         refs.currentDrawingVersion.current = null;
         refs.lastPersistedElements.current = [];
+        refs.lastPersistedAppState.current = null;
         refs.suspiciousBlankLoad.current = false;
         refs.hasSceneChangesSinceLoad.current = false;
         setLoadError(message);

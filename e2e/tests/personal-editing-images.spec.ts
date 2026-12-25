@@ -9,6 +9,7 @@ import {
   openEditor,
   sceneIds,
   insertElement,
+  moveElement,
   imageSize,
 } from "./helpers/editor";
 
@@ -24,16 +25,16 @@ test("creates a complete local conflict copy whose images survive deletion of th
     const a = await context.newPage();
     const b = await context.newPage();
     await openEditor(a, original.id);
+    await insertElement(a, "shared");
+    await expect(a.getByTestId("save-status")).toHaveText("Saved");
     await openEditor(b, original.id);
-    await insertElement(a, "winner");
-    await expect
-      .poll(async () =>
-        (await getDrawing(request, original.id)).elements?.map(
-          (e: any) => e.id,
-        ),
-      )
-      .toEqual(["winner"]);
+    // Hold b's save back so that a wins, then clash on the same element.
+    await b.route(`**/api/drawings/${original.id}`, (route) =>
+      route.request().method() === "PUT" ? route.abort() : route.continue(),
+    );
     await insertElement(b, "copy-image", true);
+    await moveElement(b, "shared", 600);
+    await moveElement(a, "shared", 400);
     await expect(
       b.getByText("Save conflict — unsaved changes", { exact: true }),
     ).toBeVisible();
@@ -42,19 +43,22 @@ test("creates a complete local conflict copy whose images survive deletion of th
     );
     await b.getByRole("button", { name: "Save as copy", exact: true }).click();
     await expect(b.getByText(/Could not complete the operation/)).toBeVisible();
-    expect(await sceneIds(b)).toEqual(["copy-image"]);
+    expect(await sceneIds(b)).toEqual(["shared", "copy-image"]);
     await b.unroute("**/api/drawings");
     await b.getByRole("button", { name: "Save as copy", exact: true }).click();
     await expect(b).not.toHaveURL(new RegExp(`/editor/${original.id}$`));
     copyId = new URL(b.url()).pathname.split("/").pop()!;
-    await expect.poll(() => sceneIds(b)).toEqual(["copy-image"]);
+    await expect.poll(() => sceneIds(b)).toEqual(["shared", "copy-image"]);
     expect(
       (await getDrawing(request, original.id)).elements?.map((e: any) => e.id),
-    ).toEqual(["winner"]);
+    ).toEqual(["shared"]);
     await deleteDrawing(request, original.id);
     const copy = await getDrawing(request, copyId);
     expect(copy.collectionId).toBeNull();
-    expect(copy.elements?.map((e: any) => e.id)).toEqual(["copy-image"]);
+    expect(copy.elements?.map((e: any) => e.id)).toEqual([
+      "shared",
+      "copy-image",
+    ]);
     const image = await request.get(
       `${API_URL}/files/${copyId}/file-copy-image`,
     );
@@ -66,7 +70,7 @@ test("creates a complete local conflict copy whose images survive deletion of th
       const files = (window as any).__EXCALIDASH_EXCALIDRAW_API__?.getFiles();
       return files?.["file-copy-image"]?.dataURL?.startsWith("data:");
     });
-    await expect.poll(() => sceneIds(b)).toEqual(["copy-image"]);
+    await expect.poll(() => sceneIds(b)).toEqual(["shared", "copy-image"]);
     expect(await imageSize(b, "file-copy-image")).toEqual([10, 10]);
   } finally {
     if (copyId) await deleteDrawing(request, copyId);

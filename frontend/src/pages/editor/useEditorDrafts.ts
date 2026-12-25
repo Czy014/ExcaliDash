@@ -139,6 +139,18 @@ export const useEditorDrafts = ({
     return queue.current;
   }, [scheduledPersist]);
 
+  /** Delete drafts whose content already reached the server. */
+  const discard = useCallback(async (saved: DrawingDraft[]) => {
+    setDrafts((current) => current.filter((draft) => !saved.includes(draft)));
+    try {
+      await Promise.all(
+        saved.map((draft) => clearConfirmedDraft(draft, draft.revision)),
+      );
+    } catch {
+      setStorageError(true);
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       scheduledPersist.flush();
@@ -154,5 +166,6 @@ export const useEditorDrafts = ({
     acknowledge,
     flush,
     dismiss: () => setDrafts([]),
+    discard,
   };
 };

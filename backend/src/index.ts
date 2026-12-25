@@ -257,12 +257,19 @@ app.use(
   cors({
     origin: (origin, cb) => cb(null, isAllowedOrigin(origin ?? undefined)),
     credentials: true,
-    allowedHeaders: ["Content-Type", "x-csrf-token", "x-imported-file"],
+    allowedHeaders: [
+      "Content-Type",
+      "Prefer",
+      "x-csrf-token",
+      "x-imported-file",
+    ],
     exposedHeaders: ["x-csrf-token", "x-request-id"],
   }),
 );
 app.use(express.json({ limit: BODY_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
+const isVersionPoll = (req: express.Request): boolean =>
+  req.method === "GET" && /^\/drawings\/[^/]+\/version$/.test(req.path);
 app.use((req, res, next) => {
   const requestId = req.headers["x-request-id"] || "unknown";
   const contentLength = req.headers["content-length"];
@@ -276,6 +283,7 @@ app.use((req, res, next) => {
       );
     }
   }
+  if (isVersionPoll(req)) return next();
   console.log(
     `[REQUEST] ${req.method} ${req.path} - IP: ${req.ip} - RequestID: ${requestId}`,
   );
@@ -292,6 +300,9 @@ const generalRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   validate: { trustProxy: false, xForwardedForHeader: false },
+  // Open editors poll this constant-size read; it must not use up the budget
+  // that saves and image requests need.
+  skip: isVersionPoll,
 });
 app.use(generalRateLimiter);
 registerCsrfProtection({
@@ -335,6 +346,9 @@ const drawingUpdateSchemaBase = drawingBaseSchema.extend({
   appState: appStateSchema.optional(),
   files: filesFieldSchema,
   version: z.number().int().positive().optional(),
+  // Autosaves following this page's own save may skip an intermediate history
+  // entry. Honored only together with a matching version.
+  skipSnapshot: z.boolean().optional(),
 });
 export const sanitizeDrawingUpdateData = (data: {
   elements?: unknown[];

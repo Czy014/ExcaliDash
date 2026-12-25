@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronUp,
+  Cloud,
   CloudOff,
   Download,
   History,
@@ -14,12 +15,61 @@ import {
 import clsx from "clsx";
 import { Toaster } from "sonner";
 import { GridStepSelector } from "../../components/GridStepSelector";
+import type { SaveState } from "./useEditorPersistence";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
+
+const SAVE_STATUS: Record<
+  SaveState,
+  { label: string; title: string; alert: boolean }
+> = {
+  saved: {
+    label: "Saved",
+    title: "All changes are saved.",
+    alert: false,
+  },
+  saving: {
+    label: "Saving…",
+    title: "Changes save automatically a moment after you pause.",
+    alert: false,
+  },
+  failed: {
+    label: "Not saved, retrying",
+    title:
+      "The server could not be reached. Your changes are kept in this browser and saving is retried.",
+    alert: true,
+  },
+  conflict: {
+    label: "Not saved",
+    title: "Choose which version to keep to continue saving.",
+    alert: true,
+  },
+};
+
+const SaveStatus = ({ state }: { state: SaveState }) => {
+  const { label, title, alert } = SAVE_STATUS[state];
+  const Icon = alert ? CloudOff : Cloud;
+  return (
+    <span
+      className={clsx(
+        "flex items-center gap-1.5 text-xs font-medium",
+        alert
+          ? "px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200 border border-red-200 dark:border-red-800"
+          : "text-gray-500 dark:text-gray-400",
+      )}
+      title={title}
+      role="status"
+      data-testid="save-status"
+    >
+      <Icon size={14} />
+      {label}
+    </span>
+  );
+};
 
 type EditorViewProps = {
   id?: string;
   autoHideEnabled: boolean;
-  autosaveFailing: boolean;
+  saveState: SaveState;
   resolving: boolean;
   canEdit: boolean;
   drawingName: string;
@@ -60,7 +110,7 @@ type EditorViewProps = {
 export const EditorView: React.FC<EditorViewProps> = ({
   id,
   autoHideEnabled,
-  autosaveFailing,
+  saveState,
   resolving,
   canEdit,
   drawingName,
@@ -146,16 +196,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         )}
       </div>
       <div className="flex items-center gap-3">
-        {canEdit && autosaveFailing ? (
-          <span
-            className="flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200 border border-red-200 dark:border-red-800"
-            title="Your recent changes could not be saved. Check your connection and try again."
-            role="status"
-          >
-            <CloudOff size={14} />
-            Unsaved changes
-          </span>
-        ) : null}
+        {canEdit ? <SaveStatus state={saveState} /> : null}
         {!canEdit ? (
           <span className="text-xs font-semibold px-2 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
             Read-only

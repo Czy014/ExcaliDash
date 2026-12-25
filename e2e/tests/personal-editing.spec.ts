@@ -1,9 +1,16 @@
 import { test, expect } from "@playwright/test";
-import { createDrawing, deleteDrawing, getDrawing } from "./helpers/api";
+import {
+  createDrawing,
+  deleteDrawing,
+  getDrawing,
+  updateDrawing,
+} from "./helpers/api";
 import {
   openEditor,
   sceneIds,
   insertElement,
+  moveElement,
+  elementX,
   localDrafts,
   blockWrites,
   imageSize,
@@ -20,7 +27,7 @@ test.describe("personal editing", () => {
     await deleteDrawing(request, drawingId);
   });
 
-  test("saves over HTTP without a realtime transport and refreshes a clean focused page", async ({
+  test("saves over HTTP without a realtime transport and shows saves in other open pages", async ({
     context,
     request,
   }) => {
@@ -46,8 +53,6 @@ test.describe("personal editing", () => {
         (await getDrawing(request, drawingId)).elements?.map((e: any) => e.id),
       )
       .toEqual(["saved-a"]);
-    expect(await sceneIds(b)).toEqual([]);
-    await b.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect.poll(() => sceneIds(b)).toEqual(["saved-a"]);
     await a.reload();
     await a.waitForFunction(() =>
@@ -58,7 +63,7 @@ test.describe("personal editing", () => {
     expect(realtime).toEqual([]);
   });
 
-  test("keeps a losing page intact and loads the latest only after confirmation and successful read", async ({
+  test("combines different edits made in two pages without asking", async ({
     context,
     request,
   }) => {
@@ -66,56 +71,122 @@ test.describe("personal editing", () => {
     const b = await context.newPage();
     await openEditor(a, drawingId);
     await openEditor(b, drawingId);
-    await insertElement(a, "winner");
+    // Both pages edit from the same version, before either has saved.
+    await Promise.all([insertElement(a, "from-a"), insertElement(b, "from-b")]);
+    for (const page of [a, b])
+      await expect
+        .poll(async () => (await sceneIds(page)).sort(), { timeout: 20_000 })
+        .toEqual(["from-a", "from-b"]);
     await expect
       .poll(async () =>
-        (await getDrawing(request, drawingId)).elements?.map((e: any) => e.id),
+        (await getDrawing(request, drawingId)).elements
+          ?.map((e: any) => e.id)
+          .sort(),
       )
-      .toEqual(["winner"]);
-    await insertElement(b, "loser");
-    await expect(
-      b.getByText("Save conflict — unsaved changes", { exact: true }),
-    ).toBeVisible();
-    expect(await sceneIds(b)).toEqual(["loser"]);
+      .toEqual(["from-a", "from-b"]);
+    for (const page of [a, b]) {
+      await expect(
+        page.getByText("Save conflict — unsaved changes", { exact: true }),
+      ).toHaveCount(0);
+      await expect(page.getByTestId("save-status")).toHaveText("Saved");
+    }
+    // Two idle pages settle instead of saving over each other forever.
+    const { version } = await getDrawing(request, drawingId);
+    await a.waitForTimeout(8_000);
+    expect((await getDrawing(request, drawingId)).version).toBe(version);
+  });
+
+  test("asks only about an element changed in both places and applies the choice", async ({
+    context,
+    request,
+  }) => {
+    const a = await context.newPage();
+    const b = await context.newPage();
+    await openEditor(a, drawingId);
+    await insertElement(a, "shared");
+    await expect(a.getByTestId("save-status")).toHaveText("Saved");
+    await openEditor(b, drawingId);
+    await Promise.all([
+      moveElement(a, "shared", 400),
+      moveElement(b, "shared", 600),
+      insertElement(b, "from-b"),
+    ]);
+    const conflict = (page: typeof a) =>
+      page.getByText("Save conflict — unsaved changes", { exact: true });
     await expect
-      .poll(() => localDrafts(b, drawingId))
-      .toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            elements: expect.arrayContaining([
-              expect.objectContaining({ id: "loser" }),
-            ]),
-          }),
-        ]),
-      );
-    await b.evaluate(() => window.dispatchEvent(new Event("focus")));
-    expect(await sceneIds(b)).toEqual(["loser"]);
-    await b.route(`**/api/drawings/${drawingId}`, (route) =>
+      .poll(
+        async () => (await conflict(a).count()) + (await conflict(b).count()),
+      )
+      .toBe(1);
+    // Whichever page saved second has to choose.
+    const [loser, winner, own, other] = (await conflict(b).isVisible())
+      ? [b, a, 600, 400]
+      : [a, b, 400, 600];
+    const shared = async () =>
+      (await getDrawing(request, drawingId)).elements?.find(
+        (e: any) => e.id === "shared",
+      )?.x;
+    expect(await elementX(loser, "shared")).toBe(own);
+    expect(await shared()).toBe(other);
+    await expect
+      .poll(async () =>
+        (await localDrafts(loser, drawingId)).some((draft) =>
+          draft.elements.some((e: any) => e.id === "shared" && e.x === own),
+        ),
+      )
+      .toBe(true);
+
+    await loser.route(`**/api/drawings/${drawingId}`, (route) =>
       route.request().method() === "GET" ? route.abort() : route.continue(),
     );
-    b.once("dialog", (dialog) => dialog.accept());
-    await b
-      .getByRole("button", { name: "Load latest version", exact: true })
-      .click();
-    await expect(b.getByText(/Could not complete the operation/)).toBeVisible();
-    expect(await sceneIds(b)).toEqual(["loser"]);
-    await b.unroute(`**/api/drawings/${drawingId}`);
-    b.once("dialog", (dialog) => dialog.dismiss());
-    await b
-      .getByRole("button", { name: "Load latest version", exact: true })
-      .click();
-    expect(await sceneIds(b)).toEqual(["loser"]);
-    b.once("dialog", (dialog) => dialog.accept());
-    await b
-      .getByRole("button", { name: "Load latest version", exact: true })
-      .click();
-    await expect.poll(() => sceneIds(b)).toEqual(["winner"]);
+    await loser.getByRole("button", { name: "Keep mine", exact: true }).click();
     await expect(
-      b.getByText("Save conflict — unsaved changes", { exact: true }),
-    ).not.toBeVisible();
-    expect(
-      (await getDrawing(request, drawingId)).elements?.map((e: any) => e.id),
-    ).toEqual(["winner"]);
+      loser.getByText(/Could not load the other version/),
+    ).toBeVisible();
+    await expect(conflict(loser)).toBeVisible();
+    await loser.unroute(`**/api/drawings/${drawingId}`);
+
+    await loser.getByRole("button", { name: "Keep mine", exact: true }).click();
+    await expect(conflict(loser)).toHaveCount(0);
+    await expect.poll(shared).toBe(own);
+    await expect.poll(() => elementX(winner, "shared")).toBe(own);
+    for (const page of [a, b])
+      await expect
+        .poll(async () => (await sceneIds(page)).sort())
+        .toEqual(["from-b", "shared"]);
+  });
+
+  test("loads the latest version only after confirmation", async ({
+    context,
+    request,
+  }) => {
+    const page = await context.newPage();
+    await openEditor(page, drawingId);
+    await insertElement(page, "shared");
+    await expect(page.getByTestId("save-status")).toHaveText("Saved");
+    const saved = await getDrawing(request, drawingId);
+    await blockWrites(page);
+    await moveElement(page, "shared", 600);
+    await updateDrawing(request, drawingId, {
+      elements: saved.elements!.map((e: any) => ({
+        ...e,
+        x: 400,
+        version: e.version + 1,
+      })),
+      version: saved.version,
+    });
+    const loadLatest = page.getByRole("button", {
+      name: "Load latest version",
+      exact: true,
+    });
+    await expect(loadLatest).toBeVisible();
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await loadLatest.click();
+    expect(await elementX(page, "shared")).toBe(600);
+    page.once("dialog", (dialog) => dialog.accept());
+    await loadLatest.click();
+    await expect.poll(() => elementX(page, "shared")).toBe(400);
+    await expect(loadLatest).toHaveCount(0);
   });
 
   test("recovers an offline image draft after closing, without touching another page's draft", async ({

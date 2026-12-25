@@ -81,6 +81,39 @@ export async function insertElement(page: Page, id: string, image = false) {
   await expect.poll(() => sceneIds(page)).toContain(id);
 }
 
+/** Move an element the way a user edit does: a new version of the same id. */
+export const moveElement = (page: Page, id: string, x: number) =>
+  page.evaluate(
+    ({ id, x }) => {
+      const editor = (window as any).__EXCALIDASH_EXCALIDRAW_API__;
+      editor.updateScene({
+        elements: editor
+          .getSceneElementsIncludingDeleted()
+          .map((element: any) =>
+            element.id === id
+              ? {
+                  ...element,
+                  x,
+                  version: element.version + 1,
+                  versionNonce: element.versionNonce + 1,
+                  updated: Date.now(),
+                }
+              : element,
+          ),
+      });
+    },
+    { id, x },
+  );
+
+export const elementX = (page: Page, id: string) =>
+  page.evaluate(
+    (id) =>
+      (window as any).__EXCALIDASH_EXCALIDRAW_API__
+        .getSceneElements()
+        .find((element: any) => element.id === id)?.x as number | undefined,
+    id,
+  );
+
 export const localDrafts = (page: Page, drawingId: string) =>
   page.evaluate(
     (id) =>

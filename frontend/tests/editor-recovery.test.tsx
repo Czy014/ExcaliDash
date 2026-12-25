@@ -12,6 +12,7 @@ vi.mock("../src/api", () => ({
   getDrawing: vi.fn(),
   createDrawing: vi.fn(),
   updateDrawing: vi.fn(),
+  saveDrawingScene: vi.fn(),
   isAxiosError: (e: any) => Boolean(e.response),
 }));
 vi.mock("../src/utils/rehydrateFiles", () => ({
@@ -47,6 +48,7 @@ const harness = () => {
     latestAppState: ref<any>({ viewBackgroundColor: "#ffffff" }),
     latestFiles: ref<any>({}),
     lastPersistedElements: ref<readonly any[]>([]),
+    lastPersistedAppState: ref<any>(null),
     lastPersistedFiles: ref({}),
     lastSyncedFiles: ref({}),
     lastSyncedElementOrderSig: ref(""),
@@ -138,11 +140,6 @@ const mount = async (Component: React.ComponentType) => {
     renderer = create(<Component />);
   });
 };
-const focus = async () => {
-  await act(async () => {
-    window.dispatchEvent(new Event("focus"));
-  });
-};
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(
@@ -166,88 +163,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   vi.unstubAllGlobals();
-});
-
-describe("clean page refresh", () => {
-  it("loads intentional deletions even while the thumbnail still shows the old scene", async () => {
-    const h = harness();
-    await mount(h.Harness);
-    const elements = [{ id: "deleted", isDeleted: true }];
-    vi.mocked(api.getDrawing).mockResolvedValueOnce({
-      ...remote,
-      elements,
-      preview: "<svg />",
-    } as never);
-    await focus();
-    expect(h.refs.latestElements.current).toEqual(elements);
-    expect(h.refs.currentDrawingVersion.current).toBe(11);
-    expect(api.updateDrawing).not.toHaveBeenCalled();
-  });
-  it("loads a new version without writing it back", async () => {
-    const h = harness();
-    await mount(h.Harness);
-    await focus();
-    expect(h.refs.currentDrawingVersion.current).toBe(11);
-    expect(h.refs.latestElements.current).toEqual(remote.elements);
-    expect(api.updateDrawing).not.toHaveBeenCalled();
-  });
-  it.each([
-    "dirty",
-    "saving",
-    "conflict",
-    "resolution",
-    "history",
-    "drafts",
-    "loading-drafts",
-  ])("does not read while %s", async (condition) => {
-    const h = harness();
-    await mount(h.Harness);
-    if (condition === "dirty") h.refs.hasSceneChangesSinceLoad.current = true;
-    if (condition === "saving") h.persistence.pendingSavesRef.current = 1;
-    if (condition === "conflict") h.persistence.conflictRef.current = true;
-    if (condition === "resolution")
-      h.persistence.resolutionPendingRef.current = true;
-    if (condition === "history")
-      h.persistence.historyRestorePendingRef.current = true;
-    if (condition === "drafts") h.drafts.drafts.push({});
-    if (condition === "loading-drafts") h.drafts.ready = false;
-    await focus();
-    expect(api.getDrawing).not.toHaveBeenCalled();
-  });
-  it("discards a read when an edit begins during the request", async () => {
-    const h = harness();
-    await mount(h.Harness);
-    const response = deferred();
-    vi.mocked(api.getDrawing).mockReturnValueOnce(response.promise);
-    await focus();
-    await act(async () => {
-      h.persistence.markChanged();
-      response.resolve(remote);
-    });
-    expect(h.refs.latestElements.current).toEqual([{ id: "local" }]);
-    expect(h.refs.currentDrawingVersion.current).toBe(10);
-  });
-  it("ignores an old drawing's response after navigation", async () => {
-    const h = harness();
-    await mount(h.Harness);
-    const response = deferred();
-    vi.mocked(api.getDrawing).mockReturnValueOnce(response.promise);
-    await focus();
-    await act(async () => {
-      renderer.update(<h.Harness drawingId="other" />);
-      response.resolve(remote);
-    });
-    expect(h.refs.latestElements.current).toEqual([{ id: "local" }]);
-    expect(h.editor.resetScene).not.toHaveBeenCalled();
-  });
-  it("keeps the canvas and base version on a network failure", async () => {
-    const h = harness();
-    await mount(h.Harness);
-    vi.mocked(api.getDrawing).mockRejectedValueOnce(new Error("offline"));
-    await focus();
-    expect(h.refs.currentDrawingVersion.current).toBe(10);
-    expect(h.editor.resetScene).not.toHaveBeenCalled();
-  });
 });
 
 describe("explicit recovery", () => {
@@ -317,7 +232,7 @@ describe("explicit recovery", () => {
         files: {},
       },
     );
-    expect(api.updateDrawing).not.toHaveBeenCalled();
+    expect(api.saveDrawingScene).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("/editor/copy");
   });
   it.each(["create", "image"])(
@@ -357,7 +272,24 @@ describe("explicit recovery", () => {
     });
     expect(h.refs.latestElements.current).toEqual([{ id: "draft" }]);
     expect(h.refs.lastPersistedFiles.current).toEqual({});
+    // Nothing is known to be common, so a merge keeps both sides' elements.
+    expect(h.refs.lastPersistedElements.current).toEqual([]);
     expect(h.persistence.conflict).toBe(true);
-    expect(api.updateDrawing).not.toHaveBeenCalled();
+    expect(api.saveDrawingScene).not.toHaveBeenCalled();
+  });
+  it("treats a current draft's changes as edits to the server's scene", async () => {
+    const h = harness();
+    h.refs.lastPersistedElements.current = [{ id: "server" }];
+    await mount(h.Harness);
+    await act(async () => {
+      await h.recovery.recoverDraft({
+        baseVersion: 10,
+        elements: [{ id: "server" }, { id: "draft" }],
+        appState: {},
+        files: {},
+      } as any);
+    });
+    expect(h.persistence.conflict).toBe(false);
+    expect(h.refs.lastPersistedElements.current).toEqual([{ id: "server" }]);
   });
 });

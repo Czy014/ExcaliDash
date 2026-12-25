@@ -182,6 +182,14 @@ export const getDrawing = async (id: string) => {
   return deserializeDrawing(response.data);
 };
 
+/** The current scene version only; cheap enough to poll. */
+export const getDrawingVersion = async (id: string): Promise<number> => {
+  const response = await api.get<{ version: number }>(
+    `/drawings/${id}/version`,
+  );
+  return response.data.version;
+};
+
 // Previews are no longer inlined into list responses; fetch them per-drawing.
 // The endpoint is ETag-cacheable (revalidates on updatedAt), so repeated calls
 // are cheap once the browser has a copy.
@@ -206,6 +214,28 @@ export const createDrawing = async (
       appState: {},
       elements: [],
       ...scene,
+    },
+  );
+  return response.data;
+};
+
+/**
+ * Save a scene against the version it is based on. Resolves to the new version
+ * without downloading the scene and preview again.
+ */
+export const saveDrawingScene = async (
+  id: string,
+  data: Pick<Drawing, "elements" | "appState"> & {
+    files?: Drawing["files"];
+    version: number;
+    skipSnapshot?: boolean;
+  },
+): Promise<{ version?: number }> => {
+  const response = await api.put<{ version?: number }>(
+    `/drawings/${id}`,
+    data,
+    {
+      headers: { Prefer: "return=minimal" },
     },
   );
   return response.data;

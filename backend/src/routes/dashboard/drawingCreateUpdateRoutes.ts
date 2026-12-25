@@ -206,6 +206,7 @@ export const registerDrawingCreateUpdateRoutes = (
         preview?: string | null;
         files?: Record<string, unknown>;
         version?: number;
+        skipSnapshot?: boolean;
       };
 
       const ownerUserId = existingDrawing.userId;
@@ -309,6 +310,9 @@ export const registerDrawingCreateUpdateRoutes = (
             versionGuard:
               payload.version !== undefined ? payload.version : "optimistic",
             maxRetries: payload.version === undefined ? 2 : 0,
+            // Without a version the replaced scene may be someone else's.
+            skipSnapshot:
+              payload.skipSnapshot === true && payload.version !== undefined,
             mutate: () => ({
               data,
               incomingFiles: processedFilesForUpdate,
@@ -354,6 +358,17 @@ export const registerDrawingCreateUpdateRoutes = (
         return res.status(404).json({ error: "Drawing not found" });
       }
       invalidateDrawingsCache();
+
+      // Autosave only needs the new version; echoing a multi-megabyte scene and
+      // preview after every save is wasted work on both sides.
+      if (req.get("Prefer") === "return=minimal") {
+        res.setHeader("Preference-Applied", "return=minimal");
+        return res.json({
+          id: updatedDrawing.id,
+          version: updatedDrawing.version,
+          updatedAt: updatedDrawing.updatedAt,
+        });
+      }
 
       const savedElements = parseJsonField(updatedDrawing.elements, []);
       const savedFiles = parseJsonField(updatedDrawing.files, {});

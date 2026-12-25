@@ -21,6 +21,24 @@ import {
   hasRenderableElements,
 } from "./shared";
 import type { UploadedFileRefs } from "./shared";
+import type { MergeConflict, MergeSide } from "./sceneMerge";
+
+// Save shortly after the user pauses, and at least this often while they keep
+// drawing. Short intervals also keep the window for diverging edits small.
+const AUTOSAVE_IDLE_MS = 2_000;
+const AUTOSAVE_MAX_WAIT_MS = 10_000;
+// Consecutive autosaves of one page share a history entry for this long.
+const HISTORY_INTERVAL_MS = 5 * 60_000;
+const MAX_MERGE_ATTEMPTS = 3;
+const RETRY_BASE_MS = 5_000;
+const RETRY_MAX_MS = 60_000;
+
+export type MergeOutcome =
+  { status: "merged" } | { status: "conflict"; conflicts: MergeConflict[] };
+
+export type MergeLatest = (prefer?: MergeSide) => Promise<MergeOutcome>;
+
+export type SaveState = "saved" | "saving" | "failed" | "conflict";
 
 class DrawingSaveConflictError extends Error {
   constructor(message = "Drawing version conflict") {
@@ -28,6 +46,12 @@ class DrawingSaveConflictError extends Error {
     this.name = "DrawingSaveConflictError";
   }
 }
+
+const isRetryable = (error: unknown): boolean => {
+  if (error instanceof DrawingSaveConflictError) return false;
+  const status = api.isAxiosError(error) ? error.response?.status : undefined;
+  return status === undefined || status === 429 || status >= 500;
+};
 
 type PersistenceRefs = {
   hasSceneChangesSinceLoad: MutableRefObject<boolean>;
@@ -46,6 +70,7 @@ type PersistenceRefs = {
   isUnmounting: MutableRefObject<boolean>;
   lastLocalChangeAt: MutableRefObject<number>;
   lastPersistedElements: MutableRefObject<readonly any[]>;
+  lastPersistedAppState: MutableRefObject<Record<string, any> | null>;
   lastPersistedFiles: MutableRefObject<Record<string, any>>;
   lastSyncedFiles: MutableRefObject<Record<string, any>>;
   latestAppState: MutableRefObject<any>;
@@ -64,6 +89,8 @@ type UseEditorPersistenceParams = {
     ReturnType<typeof useEditorDrafts>,
     "revision" | "acknowledge" | "capture"
   >;
+  /** Merges the server's newer scene into the canvas after a version conflict. */
+  mergeLatest?: MutableRefObject<MergeLatest | null>;
   normalizeImageElementStatus: (
     elements?: readonly any[],
     files?: Record<string, any> | null,
@@ -81,6 +108,7 @@ export const useEditorPersistence = ({
   canEdit,
   refs,
   drafts,
+  mergeLatest,
   normalizeImageElementStatus,
   resolveSafeSnapshot,
 }: UseEditorPersistenceParams) => {
@@ -89,6 +117,12 @@ export const useEditorPersistence = ({
   const resolutionPendingRef = useRef(false);
   const pendingSavesRef = useRef(0);
   const [conflict, setConflict] = useState(false);
+  const [conflictElements, setConflictElements] = useState<MergeConflict[]>([]);
+  // The server version this page wrote itself, and when it last left the
+  // version before it in history.
+  const ownVersionRef = useRef<number | null>(null);
+  const lastHistoryEntryAtRef = useRef(0);
+  const retryTimerRef = useRef<number | undefined>(undefined);
   const [unsaved, setUnsaved] = useState(false);
   const [resolving, setResolving] = useState(false);
   const drawingSessionRef = useRef({ drawingId: activeDrawingId });
@@ -114,6 +148,7 @@ export const useEditorPersistence = ({
         elements: readonly any[],
         appState: any,
         files?: Record<string, any>,
+        attempt?: number,
       ) => Promise<void>)
     | null
   >(null);
@@ -156,6 +191,7 @@ export const useEditorPersistence = ({
     elements: readonly any[],
     appState: any,
     files?: Record<string, any>,
+    attempt = 0,
   ) => {
     const session = drawingSessionRef.current;
     const editor = refs.excalidrawAPI.current;
@@ -256,35 +292,68 @@ export const useEditorPersistence = ({
             filesToPersist || {},
           ),
         ).length > 0;
-      const normalizedElementsForSave = Array.from(
-        normalizeImageElementStatus(persistableElements, filesToPersist),
+      // Excalidraw mutates elements in place. Freeze what is being sent: it is
+      // also the base that later merges compare both sides against.
+      const normalizedElementsForSave = structuredClone(
+        Array.from(
+          normalizeImageElementStatus(persistableElements, filesToPersist),
+        ),
       );
-      const updated = await api.updateDrawing(drawingId, {
+      const version = refs.currentDrawingVersion.current!;
+      const skipSnapshot =
+        ownVersionRef.current === version &&
+        Date.now() - lastHistoryEntryAtRef.current < HISTORY_INTERVAL_MS;
+      const updated = await api.saveDrawingScene(drawingId, {
         elements: normalizedElementsForSave,
         appState: persistableAppState,
         ...(filesChangedSincePersist ? { files: filesToPersist } : {}),
-        version: refs.currentDrawingVersion.current!,
+        version,
+        ...(skipSnapshot ? { skipSnapshot } : {}),
       });
       if (!canEditRef.current || !isCurrent()) return;
       if (typeof updated.version !== "number")
         throw new Error("Save response has no version");
       refs.currentDrawingVersion.current = updated.version;
+      ownVersionRef.current = updated.version;
+      if (!skipSnapshot) lastHistoryEntryAtRef.current = Date.now();
       refs.lastPersistedElements.current = normalizedElementsForSave;
+      refs.lastPersistedAppState.current = persistableAppState;
       if (filesChangedSincePersist)
         refs.lastPersistedFiles.current = filesToPersist;
       refs.hasSceneChangesSinceLoad.current =
         drafts.revision.current !== savedRevision;
       setUnsaved(refs.hasSceneChangesSinceLoad.current);
       void drafts.acknowledge(savedRevision);
-    } catch (err) {
+    } catch (caught) {
+      let err: unknown = caught;
       if (!isCurrent()) return;
       if (api.isAxiosError(err) && err.response?.status === 409) {
-        conflictRef.current = true;
-        setConflict(true);
-        setUnsaved(true);
-        debouncedSave.cancel();
-        debouncedSavePreview.cancel();
-        throw new DrawingSaveConflictError();
+        let outcome: MergeOutcome | undefined;
+        try {
+          if (attempt < MAX_MERGE_ATTEMPTS && !refs.isUnmounting.current)
+            outcome = await mergeLatest?.current?.();
+          if (!isCurrent()) return;
+          if (outcome?.status !== "merged") {
+            enterConflict(outcome?.conflicts);
+            err = new DrawingSaveConflictError();
+          }
+        } catch (mergeError) {
+          if (!isCurrent()) return;
+          // The latest scene could not be read. Nothing diverged further, so
+          // treat it like any other failed save and try again later.
+          outcome = undefined;
+          err = mergeError;
+        }
+        if (outcome?.status === "merged") {
+          if (!refs.hasSceneChangesSinceLoad.current) return;
+          return saveDataRef.current!(
+            drawingId,
+            elements,
+            appState,
+            files,
+            attempt + 1,
+          );
+        }
       }
       if (err instanceof DrawingSaveConflictError) {
         throw err;
@@ -292,10 +361,40 @@ export const useEditorPersistence = ({
       setUnsaved(true);
       setAutosaveFailing(true);
       console.error("Failed to save drawing", err);
-      toast.error("Failed to save changes");
+      if (autosaveFailureCountRef.current === 0)
+        toast.error("Failed to save changes");
       throw err;
     }
   };
+
+  const enterConflict = (elements: MergeConflict[] = []) => {
+    conflictRef.current = true;
+    setConflict(true);
+    setConflictElements(elements);
+    setUnsaved(true);
+    debouncedSave.cancel();
+    debouncedSavePreview.cancel();
+  };
+
+  /** Run scene work between saves, never during one. */
+  const runBetweenSaves = useCallback(
+    (work: () => Promise<void>): Promise<void> => {
+      const session = drawingSessionRef.current;
+      pendingSavesRef.current += 1;
+      const result = refs.saveQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          try {
+            if (drawingSessionRef.current === session) await work();
+          } finally {
+            pendingSavesRef.current -= 1;
+          }
+        });
+      refs.saveQueue.current = result;
+      return result;
+    },
+    [refs],
+  );
 
   const enqueueSceneSave = useCallback(
     (
@@ -320,6 +419,9 @@ export const useEditorPersistence = ({
           }
           try {
             await saveDataRef.current(drawingId, elements, appState, files);
+            // A version saved on purpose stays available in history.
+            if (!suppressErrors) ownVersionRef.current = null;
+            window.clearTimeout(retryTimerRef.current);
             // A successful save (autosave or explicit) clears the indicator.
             if (
               drawingSessionRef.current === session &&
@@ -337,6 +439,22 @@ export const useEditorPersistence = ({
               autosaveFailureCountRef.current += 1;
               if (autosaveFailureCountRef.current >= 2) {
                 setAutosaveFailing(true);
+              }
+              if (isRetryable(err) && !refs.isUnmounting.current) {
+                window.clearTimeout(retryTimerRef.current);
+                retryTimerRef.current = window.setTimeout(
+                  () =>
+                    refs.debouncedSave.current?.(
+                      drawingId,
+                      elements,
+                      appState,
+                      files,
+                    ),
+                  Math.min(
+                    RETRY_MAX_MS,
+                    RETRY_BASE_MS * 2 ** (autosaveFailureCountRef.current - 1),
+                  ),
+                );
               }
               return;
             }
@@ -434,9 +552,13 @@ export const useEditorPersistence = ({
 
   const debouncedSave = useMemo(
     () =>
-      debounce((drawingId, elements, appState, files) => {
-        enqueueSceneSave(drawingId, elements, appState, files);
-      }, 1000),
+      debounce(
+        (drawingId, elements, appState, files) => {
+          enqueueSceneSave(drawingId, elements, appState, files);
+        },
+        AUTOSAVE_IDLE_MS,
+        { maxWait: AUTOSAVE_MAX_WAIT_MS },
+      ),
     [enqueueSceneSave],
   );
   refs.debouncedSave.current = debouncedSave;
@@ -479,7 +601,18 @@ export const useEditorPersistence = ({
   );
 
   useEffect(() => {
+    // Leaving the tab is when other pages and tools get to change the drawing.
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") debouncedSave.flush();
+    };
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () =>
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+  }, [debouncedSave]);
+
+  useEffect(() => {
     return () => {
+      window.clearTimeout(retryTimerRef.current);
       // Flush pending scene/library saves on unmount so a fast navigation
       // away doesn't drop the user's last debounced edits. The preview is a
       // regenerable thumbnail, so it is safe to cancel.
@@ -519,23 +652,38 @@ export const useEditorPersistence = ({
     [canSave, debouncedSave, debouncedSavePreview, enqueueSceneSave, refs],
   );
 
+  const saveState: SaveState = conflict
+    ? "conflict"
+    : autosaveFailing
+      ? "failed"
+      : unsaved
+        ? "saving"
+        : "saved";
+
   return {
-    autosaveFailing,
+    saveState,
     unsaved,
     conflict,
+    conflictElements,
     conflictRef,
     resolutionPendingRef,
     pendingSavesRef,
     resolving,
     canSave,
     markChanged,
-    enterConflict: () => {
-      conflictRef.current = true;
-      setConflict(true);
-      setUnsaved(true);
-      debouncedSave.cancel();
-      debouncedSavePreview.cancel();
+    enterConflict,
+    leaveConflict: () => {
+      conflictRef.current = false;
+      setConflict(false);
+      setConflictElements([]);
     },
+    markSaved: () => {
+      refs.hasSceneChangesSinceLoad.current = false;
+      setUnsaved(false);
+      setAutosaveFailing(false);
+      autosaveFailureCountRef.current = 0;
+    },
+    runBetweenSaves,
     setResolutionPending: (pending: boolean) => {
       resolutionPendingRef.current = pending;
       setResolving(pending);
@@ -548,6 +696,7 @@ export const useEditorPersistence = ({
       conflictRef.current = false;
       refs.hasSceneChangesSinceLoad.current = false;
       setConflict(false);
+      setConflictElements([]);
       setUnsaved(false);
       setAutosaveFailing(false);
       autosaveFailureCountRef.current = 0;

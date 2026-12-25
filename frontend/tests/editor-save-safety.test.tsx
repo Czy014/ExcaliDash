@@ -14,7 +14,7 @@ vi.mock("react-router-dom", () => ({
 vi.mock("@excalidraw/excalidraw", () => ({ exportToSvg: vi.fn() }));
 vi.mock("../src/api", () => ({
   getDrawing: vi.fn(),
-  updateDrawing: vi.fn(),
+  saveDrawingScene: vi.fn(),
   isAxiosError: (error: any) => Boolean(error.response),
 }));
 vi.mock("../src/utils/imageCompression", () => ({
@@ -52,6 +52,7 @@ const makeHarness = (initial = [element("local")]) => {
       live = elements;
     }),
   };
+  const mergeLatest = ref<any>(null);
   const refs = {
     hasSceneChangesSinceLoad: ref(true),
     currentDrawingVersion: ref<number | null>(1),
@@ -61,6 +62,7 @@ const makeHarness = (initial = [element("local")]) => {
     isUnmounting: ref(false),
     lastLocalChangeAt: ref(1),
     lastPersistedElements: ref<readonly any[]>(initial),
+    lastPersistedAppState: ref<any>(null),
     lastPersistedFiles: ref({}),
     lastSyncedFiles: ref({}),
     latestAppState: ref(appState),
@@ -90,6 +92,7 @@ const makeHarness = (initial = [element("local")]) => {
       canEdit,
       refs,
       drafts,
+      mergeLatest,
       normalizeImageElementStatus: (elements = []) => elements,
       resolveSafeSnapshot: (snapshot = []) => ({
         snapshot,
@@ -105,6 +108,7 @@ const makeHarness = (initial = [element("local")]) => {
   }
   return {
     refs,
+    mergeLatest,
     editor,
     drafts,
     Harness,
@@ -120,11 +124,17 @@ const makeHarness = (initial = [element("local")]) => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  vi.mocked(api.updateDrawing).mockResolvedValue({ version: 2 } as never);
+  vi.stubGlobal("window", Object.assign(new EventTarget(), globalThis));
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), { visibilityState: "visible" }),
+  );
+  vi.mocked(api.saveDrawingScene).mockResolvedValue({ version: 2 } as never);
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined;
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 const mount = async (Harness: React.ComponentType) => {
@@ -133,11 +143,11 @@ const mount = async (Harness: React.ComponentType) => {
   });
 };
 describe("serialized saves", () => {
-  it("pauses queued and debounced saves after the first conflict without merging or retrying", async () => {
+  it("pauses queued and debounced saves when a conflict cannot be merged", async () => {
     const h = makeHarness();
     await mount(h.Harness);
     const firstSave = deferred<any>();
-    vi.mocked(api.updateDrawing).mockReturnValueOnce(firstSave.promise);
+    vi.mocked(api.saveDrawingScene).mockReturnValueOnce(firstSave.promise);
     const first = h.persistence.enqueueSceneSave("drawing", [], appState, {});
     await act(async () => {});
     h.setLive([element("local", 2)]);
@@ -149,7 +159,7 @@ describe("serialized saves", () => {
       await second;
       await vi.advanceTimersByTimeAsync(31000);
     });
-    expect(api.updateDrawing).toHaveBeenCalledOnce();
+    expect(api.saveDrawingScene).toHaveBeenCalledOnce();
     expect(api.getDrawing).not.toHaveBeenCalled();
     expect(h.persistence.conflict).toBe(true);
     expect(h.persistence.unsaved).toBe(true);
@@ -158,7 +168,7 @@ describe("serialized saves", () => {
     expect(h.drafts.acknowledge).not.toHaveBeenCalled();
     await act(async () => renderer!.unmount());
     await h.refs.saveQueue.current;
-    expect(api.updateDrawing).toHaveBeenCalledOnce();
+    expect(api.saveDrawingScene).toHaveBeenCalledOnce();
   });
   it("finishes the old drawing's newest unsaved edit after direct navigation without borrowing the next drawing's state or permission", async () => {
     const sessions = new Map<string, ReturnType<typeof makeHarness>>();
@@ -180,7 +190,7 @@ describe("serialized saves", () => {
     });
     const a = sessions.get("drawing")!;
     const response = deferred<any>();
-    vi.mocked(api.updateDrawing).mockReturnValueOnce(response.promise);
+    vi.mocked(api.saveDrawingScene).mockReturnValueOnce(response.promise);
     const pending = a.persistence.enqueueSceneSave(
       "drawing",
       [element("local")],
@@ -211,12 +221,14 @@ describe("serialized saves", () => {
       await pending;
       await a.refs.saveQueue.current;
     });
-    expect(api.updateDrawing).toHaveBeenLastCalledWith(
+    expect(api.saveDrawingScene).toHaveBeenLastCalledWith(
       "drawing",
       expect.objectContaining({ elements: finalEdit, version: 2 }),
     );
     expect(
-      vi.mocked(api.updateDrawing).mock.calls.every(([id]) => id === "drawing"),
+      vi
+        .mocked(api.saveDrawingScene)
+        .mock.calls.every(([id]) => id === "drawing"),
     ).toBe(true);
     expect(b.refs.currentDrawingVersion.current).toBe(10);
     expect(b.refs.lastPersistedElements.current).toEqual([
@@ -229,7 +241,7 @@ describe("serialized saves", () => {
     const h = makeHarness();
     await mount(h.Harness);
     const response = deferred<any>();
-    vi.mocked(api.updateDrawing).mockReturnValueOnce(response.promise);
+    vi.mocked(api.saveDrawingScene).mockReturnValueOnce(response.promise);
     const save = h.persistence.enqueueSceneSave(
       "drawing",
       [element("local")],
@@ -258,7 +270,7 @@ describe("save acknowledgements", () => {
     await mount(h.Harness);
     h.refs.currentDrawingVersion.current = null;
     await h.persistence.enqueueSceneSave("drawing", [], appState, {});
-    expect(api.updateDrawing).not.toHaveBeenCalled();
+    expect(api.saveDrawingScene).not.toHaveBeenCalled();
     expect(h.persistence.canSave()).toBe(false);
     expect(h.drafts.acknowledge).not.toHaveBeenCalled();
   });
@@ -266,7 +278,7 @@ describe("save acknowledgements", () => {
     const h = makeHarness();
     await mount(h.Harness);
     const response = deferred<any>();
-    vi.mocked(api.updateDrawing).mockReturnValueOnce(response.promise);
+    vi.mocked(api.saveDrawingScene).mockReturnValueOnce(response.promise);
     const save = h.persistence.enqueueSceneSave("drawing", [], appState, {});
     await act(async () => {});
     await act(async () => {
@@ -279,5 +291,147 @@ describe("save acknowledgements", () => {
     expect(h.refs.hasSceneChangesSinceLoad.current).toBe(true);
     expect(h.persistence.unsaved).toBe(true);
     expect(h.refs.currentDrawingVersion.current).toBe(2);
+  });
+});
+
+describe("merging after a version conflict", () => {
+  const conflict = { response: { status: 409 } };
+  it("saves again on top of the merged version without asking", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    h.mergeLatest.current = vi.fn(async () => {
+      h.refs.currentDrawingVersion.current = 7;
+      h.setLive([element("theirs"), element("local")]);
+      return { status: "merged" };
+    });
+    vi.mocked(api.saveDrawingScene)
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({ version: 8 });
+    await act(async () => {
+      await h.persistence.enqueueSceneSave("drawing", [], appState, {});
+    });
+    expect(api.saveDrawingScene).toHaveBeenLastCalledWith(
+      "drawing",
+      expect.objectContaining({
+        version: 7,
+        elements: [element("theirs"), element("local")],
+      }),
+    );
+    expect(h.persistence.conflict).toBe(false);
+    expect(h.persistence.saveState).toBe("saved");
+    expect(h.refs.currentDrawingVersion.current).toBe(8);
+  });
+  it("asks when both sides changed the same element", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    const conflicts = [{ id: "local", label: "rectangle", fields: ["x"] }];
+    h.mergeLatest.current = vi.fn(async () => ({
+      status: "conflict",
+      conflicts,
+    }));
+    vi.mocked(api.saveDrawingScene).mockRejectedValueOnce(conflict);
+    await act(async () => {
+      await h.persistence.enqueueSceneSave("drawing", [], appState, {});
+    });
+    expect(api.saveDrawingScene).toHaveBeenCalledOnce();
+    expect(h.persistence.conflictElements).toEqual(conflicts);
+    expect(h.persistence.canSave()).toBe(false);
+  });
+  it("gives up instead of looping when the drawing keeps changing", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    h.mergeLatest.current = vi.fn(async () => ({ status: "merged" }));
+    vi.mocked(api.saveDrawingScene).mockRejectedValue(conflict);
+    await act(async () => {
+      await h.persistence.enqueueSceneSave("drawing", [], appState, {});
+    });
+    expect(api.saveDrawingScene).toHaveBeenCalledTimes(4);
+    expect(h.persistence.conflict).toBe(true);
+  });
+  it("retries later when the latest scene cannot be read", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const h = makeHarness();
+    await mount(h.Harness);
+    h.mergeLatest.current = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    vi.mocked(api.saveDrawingScene).mockRejectedValueOnce(conflict);
+    await act(async () => {
+      await h.persistence.enqueueSceneSave("drawing", [], appState, {});
+    });
+    expect(h.persistence.conflict).toBe(false);
+    expect(h.persistence.saveState).toBe("failed");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(api.saveDrawingScene).toHaveBeenCalledTimes(2);
+    expect(h.persistence.saveState).toBe("saved");
+    consoleError.mockRestore();
+  });
+});
+
+describe("autosave timing and history", () => {
+  const edit = (h: ReturnType<typeof makeHarness>) =>
+    h.persistence.debouncedSave("drawing", [], appState, {});
+  it("saves after a pause and regularly during continuous drawing", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    edit(h);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_900)));
+    expect(api.saveDrawingScene).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(200)));
+    expect(api.saveDrawingScene).toHaveBeenCalledOnce();
+    for (let i = 0; i < 11; i++) {
+      edit(h);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    }
+    expect(api.saveDrawingScene).toHaveBeenCalledTimes(2);
+  });
+  it("saves at once when the tab is hidden", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    edit(h);
+    await act(async () => {
+      (document as any).visibilityState = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(api.saveDrawingScene).toHaveBeenCalledOnce();
+  });
+  it("shares a history entry between its own autosaves only", async () => {
+    const h = makeHarness();
+    await mount(h.Harness);
+    let version = 1;
+    vi.mocked(api.saveDrawingScene).mockImplementation(async () => ({
+      version: ++version,
+    }));
+    const save = async (options?: { suppressErrors: boolean }) => {
+      await act(async () => {
+        await h.persistence.enqueueSceneSave(
+          "drawing",
+          [],
+          appState,
+          {},
+          options,
+        );
+      });
+      return Boolean(
+        vi.mocked(api.saveDrawingScene).mock.lastCall![1].skipSnapshot,
+      );
+    };
+    // The loaded version may be someone else's: always keep it.
+    expect(await save()).toBe(false);
+    expect(await save()).toBe(true);
+    // So is a version merged from elsewhere.
+    version = 20;
+    h.refs.currentDrawingVersion.current = 20;
+    expect(await save()).toBe(false);
+    // An explicit save stays in history when the next autosave replaces it.
+    expect(await save({ suppressErrors: false })).toBe(true);
+    expect(await save()).toBe(false);
+    expect(await save()).toBe(true);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+    expect(await save()).toBe(false);
   });
 });

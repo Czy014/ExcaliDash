@@ -65,6 +65,9 @@ type ApplySceneUpdateArgs = {
   versionGuard: number | "optimistic";
   snapshotCompressionEnabled?: boolean;
   maxRetries?: number;
+  // Replace the current version without keeping it in history. Only valid when
+  // the caller wrote that version itself and an earlier entry already covers it.
+  skipSnapshot?: boolean;
   mutate: (current: DrawingRow) => SceneMutation | Promise<SceneMutation>;
 };
 
@@ -84,6 +87,7 @@ export const applySceneUpdateTx = async (
     snapshotCompressionEnabled = true,
     mutate,
     maxRetries = 0,
+    skipSnapshot = false,
   } = args;
 
   const attempts = versionGuard === "optimistic" ? maxRetries + 1 : 1;
@@ -119,24 +123,26 @@ export const applySceneUpdateTx = async (
           }
         }
 
-        await tx.drawingSnapshot.create({
-          data: {
-            drawingId,
-            version: current.version,
-            elements: encodeSnapshotField(
-              current.elements,
-              snapshotCompressionEnabled,
-            ),
-            appState: encodeSnapshotField(
-              current.appState,
-              snapshotCompressionEnabled,
-            ),
-            files: encodeSnapshotField(
-              current.files,
-              snapshotCompressionEnabled,
-            ),
-          },
-        });
+        if (!skipSnapshot) {
+          await tx.drawingSnapshot.create({
+            data: {
+              drawingId,
+              version: current.version,
+              elements: encodeSnapshotField(
+                current.elements,
+                snapshotCompressionEnabled,
+              ),
+              appState: encodeSnapshotField(
+                current.appState,
+                snapshotCompressionEnabled,
+              ),
+              files: encodeSnapshotField(
+                current.files,
+                snapshotCompressionEnabled,
+              ),
+            },
+          });
+        }
 
         const writeData: Prisma.DrawingUpdateInput = {
           ...mutation.data,

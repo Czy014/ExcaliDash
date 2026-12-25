@@ -12,6 +12,7 @@ import request from "supertest";
 import { z } from "zod";
 import type { PrismaClient } from "../generated/client";
 import { registerDrawingCreateUpdateRoutes } from "../routes/dashboard/drawingCreateUpdateRoutes";
+import { registerDrawingReadRoutes } from "../routes/dashboard/drawingReadRoutes";
 import type { DrawingRouteContext } from "../routes/dashboard/drawingRouteContext";
 import { cleanupTestDb, getTestPrisma, setupTestDb } from "./testUtils";
 import { WORKSPACE_USER_ID } from "../middleware/workspace";
@@ -35,7 +36,7 @@ describe("HTTP scene persistence", () => {
     ownerId = owner.id;
     app = express();
     app.use(express.json());
-    registerDrawingCreateUpdateRoutes(app, {
+    const context = {
       prisma,
       asyncHandler: (handler) => (req, res, next) => {
         void handler(req, res, next).catch(next);
@@ -46,11 +47,14 @@ describe("HTTP scene persistence", () => {
         files: z.record(z.string(), z.any()).optional(),
         preview: z.string().optional(),
         version: z.number().optional(),
+        skipSnapshot: z.boolean().optional(),
       }),
       invalidateDrawingsCache: vi.fn(),
       config: { nodeEnv: "test" },
       internDrawingFiles: async (files) => files,
-    } as DrawingRouteContext);
+    } as DrawingRouteContext;
+    registerDrawingCreateUpdateRoutes(app, context);
+    registerDrawingReadRoutes(app, context);
   });
 
   beforeEach(async () => {
@@ -142,5 +146,51 @@ describe("HTTP scene persistence", () => {
     });
     expect(JSON.parse(saved.elements)).toEqual(winner.body.elements);
     expect(saved.version).toBe(4);
+  });
+
+  it("reports the current version without the scene", async () => {
+    const drawing = await createDrawing();
+    const response = await request(app)
+      .get(`/drawings/${drawing.id}/version`)
+      .expect(200);
+    expect(response.body).toEqual({ version: 3 });
+    await request(app).get("/drawings/missing/version").expect(404);
+  });
+
+  it("returns only the new version when the client asks for a minimal reply", async () => {
+    const drawing = await createDrawing();
+    const response = await request(app)
+      .put(`/drawings/${drawing.id}`)
+      .set("Prefer", "return=minimal")
+      .send({ elements: [{ id: "new" }], version: 3 })
+      .expect(200);
+    expect(Object.keys(response.body).sort()).toEqual([
+      "id",
+      "updatedAt",
+      "version",
+    ]);
+    expect(response.body.version).toBe(4);
+  });
+
+  it("skips a history entry only for a versioned save that asks for it", async () => {
+    const drawing = await createDrawing();
+    const save = (body: object) =>
+      request(app)
+        .put(`/drawings/${drawing.id}`)
+        .send({ elements: [{ id: "new" }], ...body });
+    const versions = async () =>
+      (
+        await prisma.drawingSnapshot.findMany({
+          where: { drawingId: drawing.id },
+          orderBy: { version: "asc" },
+        })
+      ).map(({ version }) => version);
+    await save({ version: 3 }).expect(200);
+    await save({ version: 4, skipSnapshot: true }).expect(200);
+    expect(await versions()).toEqual([3]);
+    // A stale save is still rejected, and an unversioned one still recorded.
+    await save({ version: 4, skipSnapshot: true }).expect(409);
+    await save({ skipSnapshot: true }).expect(200);
+    expect(await versions()).toEqual([3, 5]);
   });
 });

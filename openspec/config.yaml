@@ -16,8 +16,8 @@ context: |
   Use Node.js >=24.22.1, npm 10.9.2 and existing package-lock.json files.
   Preserve drawings, collections, images, assets, import/export, history and AUTH_MODE=disabled.
   Homebase is a separate deployment manager. Production assembly belongs in its Draw plugin.
-  Multiple pages may open a drawing. Version checks prevent overwrites; conflicts pause saves,
-  retain local drafts and offer loading the latest scene or saving a complete copy.
+  Multiple pages may open a drawing. Version checks prevent overwrites; diverging edits are merged
+  per element, and only clashes pause saves, retain local drafts and ask the user.
   Develop on separate branches; main is for explicitly authorized integration.
   Preserve upstream copyright and the LGPLv3 license.
 

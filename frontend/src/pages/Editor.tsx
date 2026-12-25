@@ -17,6 +17,8 @@ import { useEditorElementTracking } from "./editor/useEditorElementTracking";
 import { useEditorLocalChanges } from "./editor/useEditorLocalChanges";
 import { useEditorDrafts } from "./editor/useEditorDrafts";
 import { useEditorRecovery } from "./editor/useEditorRecovery";
+import { useEditorSync } from "./editor/useEditorSync";
+import type { MergeLatest } from "./editor/useEditorPersistence";
 import { PersonalEditingNotice } from "./editor/PersonalEditingNotice";
 import { useEditorFileUploads } from "./editor/useEditorFileUploads";
 import { useEditorSceneApi } from "./editor/useEditorSceneApi";
@@ -91,6 +93,8 @@ const ExcalidrawEditor: React.FC = () => {
   >(null);
   const currentDrawingVersionRef = useRef<number | null>(null);
   const lastPersistedElementsRef = useRef<readonly any[]>([]);
+  const lastPersistedAppStateRef = useRef<Record<string, any> | null>(null);
+  const mergeLatestRef = useRef<MergeLatest | null>(null);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const suspiciousBlankLoadRef = useRef(false);
   const hasSceneChangesSinceLoadRef = useRef(false);
@@ -130,6 +134,7 @@ const ExcalidrawEditor: React.FC = () => {
       isUnmounting,
       lastLocalChangeAt: lastLocalChangeAtRef,
       lastPersistedElements: lastPersistedElementsRef,
+      lastPersistedAppState: lastPersistedAppStateRef,
       lastPersistedFiles: lastPersistedFilesRef,
       lastSyncedFiles: lastSyncedFilesRef,
       latestAppState: latestAppStateRef,
@@ -151,13 +156,14 @@ const ExcalidrawEditor: React.FC = () => {
     canEdit,
     refs: persistenceRefs,
     drafts,
+    mergeLatest: mergeLatestRef,
     normalizeImageElementStatus,
     resolveSafeSnapshot,
   });
   const {
-    autosaveFailing,
-    unsaved,
+    saveState,
     conflict,
+    conflictElements,
     resolving,
     markChanged,
     debouncedSave,
@@ -207,6 +213,7 @@ const ExcalidrawEditor: React.FC = () => {
       lastPersistedFiles: lastPersistedFilesRef,
       currentDrawingVersion: currentDrawingVersionRef,
       lastPersistedElements: lastPersistedElementsRef,
+      lastPersistedAppState: lastPersistedAppStateRef,
       suspiciousBlankLoad: suspiciousBlankLoadRef,
       hasSceneChangesSinceLoad: hasSceneChangesSinceLoadRef,
       excalidrawAPI,
@@ -242,6 +249,18 @@ const ExcalidrawEditor: React.FC = () => {
     recordElementVersion,
     normalizeImageElementStatus,
     uploadedRefs: uploadedFileRefsRef,
+  });
+  const { resolveConflict } = useEditorSync({
+    drawingId: id,
+    isReady,
+    refs: sceneLoaderRefs,
+    mergeLatest: mergeLatestRef,
+    drafts,
+    persistence,
+    setDrawingName,
+    computeElementOrderSig,
+    recordElementVersion,
+    normalizeImageElementStatus,
   });
   const canvasHandlerRefs = React.useMemo(
     () => ({
@@ -318,7 +337,7 @@ const ExcalidrawEditor: React.FC = () => {
       <EditorView
         id={id}
         autoHideEnabled={autoHideEnabled}
-        autosaveFailing={autosaveFailing || unsaved || conflict}
+        saveState={saveState}
         resolving={resolving}
         canEdit={canEdit}
         drawingName={drawingName}
@@ -353,9 +372,11 @@ const ExcalidrawEditor: React.FC = () => {
       />
       <PersonalEditingNotice
         conflict={conflict}
+        conflictElements={conflictElements}
         resolving={resolving}
         storageError={drafts.storageError}
-        drafts={canEdit ? drafts.drafts : []}
+        drafts={canEdit && isReady ? drafts.drafts : []}
+        onResolveConflict={resolveConflict}
         onLoadLatest={recovery.loadLatest}
         onSaveCopy={recovery.saveCopy}
         onRecoverDraft={recovery.recoverDraft}

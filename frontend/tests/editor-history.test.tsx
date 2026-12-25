@@ -41,8 +41,11 @@ vi.mock("@excalidraw/excalidraw", () => {
     exportToSvg: vi.fn(async () => ({ outerHTML: "<svg />" })),
   };
 });
+const { updateDrawing } = vi.hoisted(() => ({ updateDrawing: vi.fn() }));
 vi.mock("../src/api", () => ({
-  updateDrawing: vi.fn(async () => ({ version: 2 })),
+  // One mock sees every write: scenes, previews and names.
+  updateDrawing,
+  saveDrawingScene: updateDrawing,
   updateLibrary: vi.fn(),
   getDrawingHistory: vi.fn(),
   getDrawingSnapshot: vi.fn(),
@@ -116,7 +119,14 @@ beforeEach(() => {
     clearTimeout,
   });
   vi.stubGlobal("window", testWindow);
-  vi.stubGlobal("document", { body: {}, title: "" });
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), {
+      body: {},
+      title: "",
+      visibilityState: "visible",
+    }),
+  );
   vi.mocked(api.getDrawingHistory).mockResolvedValue({
     snapshots: [historicalSnapshot],
     totalCount: 1,
@@ -148,6 +158,7 @@ function persistenceHarness() {
     isUnmounting: ref(false),
     lastLocalChangeAt: ref(1),
     lastPersistedElements: ref(liveElements),
+    lastPersistedAppState: ref(null),
     lastPersistedFiles: ref({}),
     lastSyncedFiles: ref({}),
     latestAppState: ref(liveAppState),
@@ -462,7 +473,7 @@ describe("isolated history preview", () => {
       "drawing",
       expect.objectContaining({ elements: newest }),
     );
-    await advance(1000);
+    await advance(11_000);
     expect(api.updateDrawing).toHaveBeenCalledOnce();
     expect(restore).toHaveBeenCalledOnce();
   });
@@ -620,7 +631,7 @@ describe("editor chrome", () => {
         id="drawing"
         canEdit
         autoHideEnabled
-        autosaveFailing={false}
+        saveState="saved"
         resolving={false}
         drawingName="Drawing"
         editorContainerRef={ref(null)}
