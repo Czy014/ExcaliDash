@@ -17,6 +17,7 @@ upgrading it; application releases and deployment remain separate steps.
       changes.
 - [ ] Update `@excalidraw/excalidraw` in `frontend/package.json` and its
       lockfile together. Keep the existing dependency overrides under review.
+      Pin builds from the `next` tag exactly; their API changes without notice.
 
 ## Review the integration
 
@@ -24,6 +25,7 @@ Check these engine imports for API changes (paths are under `frontend/src/`):
 
 - `pages/editor/EditorView.tsx`
 - `pages/editor/HistoryPreviewCanvas.tsx`
+- `pages/editor/canonicalElements.ts`
 - `pages/editor/useEditorPersistence.ts`
 - `pages/editor/useEditorGridStep.ts`
 - `pages/editor/useEditorCanvasHandlers.ts`
@@ -33,6 +35,9 @@ Check these engine imports for API changes (paths are under `frontend/src/`):
 
 Also check the asset and browser assumptions:
 
+- [ ] `canonicalElements.ts` passes `restoreElements` the same options as the
+      engine does when it loads `initialData`. If they differ, opening a drawing
+      saves it.
 - [ ] `frontend/scripts/copy-excalidraw-assets.mjs` still copies the engine's
       fonts into the expected public and build directories.
 - [ ] `frontend/src/bootstrap/excalidrawAssetPath.ts` sets

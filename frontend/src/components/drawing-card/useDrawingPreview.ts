@@ -125,21 +125,22 @@ export const useDrawingPreview = (
             ),
           ),
         );
-        const { exportToSvg } = await import("@excalidraw/excalidraw");
+        const { exportScene } = await import("@excalidraw/excalidraw");
         if (cancelled) return;
 
-        const svg = await exportToSvg({
-          elements: normalizeImageElementsForPreview(data.elements, files),
-          appState: {
-            ...data.appState,
-            exportWithDarkMode: false,
-            exportBackground: !isDefaultPreviewBackground(
-              data.appState.viewBackgroundColor,
-            ),
-            viewBackgroundColor: data.appState.viewBackgroundColor || "#ffffff",
+        const background = data.appState.viewBackgroundColor;
+        const svg = await exportScene({
+          type: "svg",
+          data: {
+            elements: normalizeImageElementsForPreview(data.elements, files),
+            files,
           },
-          files,
-          exportPadding: 10,
+          config: {
+            canvasBackgroundColor: isDefaultPreviewBackground(background)
+              ? false
+              : background || "#ffffff",
+            padding: 10,
+          },
         });
 
         if (cancelled) return;

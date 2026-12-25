@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import type { MutableRefObject } from "react";
-import { exportToSvg } from "@excalidraw/excalidraw";
+import { exportScene } from "@excalidraw/excalidraw";
 import debounce from "lodash/debounce";
 import { toast } from "sonner";
 import * as api from "../../api";
@@ -507,17 +507,15 @@ export const useEditorPersistence = ({
           fallbackElementCount: currentSnapshot.length,
         });
       }
-      const svg = await exportToSvg({
-        elements: normalizedSnapshot,
-        appState: {
-          ...appState,
-          exportBackground: !isDefaultPreviewBackground(
-            appState.viewBackgroundColor,
-          ),
-          exportWithDarkMode: false,
-          viewBackgroundColor: appState.viewBackgroundColor || "#ffffff",
+      const background = appState.viewBackgroundColor;
+      const svg = await exportScene({
+        type: "svg",
+        data: { elements: normalizedSnapshot, files: currentFiles },
+        config: {
+          canvasBackgroundColor: isDefaultPreviewBackground(background)
+            ? false
+            : background || "#ffffff",
         },
-        files: currentFiles,
       });
       if (
         !canEditRef.current ||

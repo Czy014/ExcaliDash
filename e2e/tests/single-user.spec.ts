@@ -54,9 +54,9 @@ test("the editor omits sharing and retired shared URLs return to the library", a
       page.locator("canvas.excalidraw__canvas.interactive"),
     ).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(
-      page.locator('label:has([data-testid="toolbar-rectangle"])'),
-    ).toHaveAttribute("title", /Rectangle/);
+    await expect(page.getByTestId("toolbar-rectangle")).toHaveAccessibleName(
+      "Rectangle",
+    );
     await expect(
       page.getByRole("button", { name: "Share", exact: true }),
     ).toHaveCount(0);

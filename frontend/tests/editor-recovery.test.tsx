@@ -21,7 +21,7 @@ vi.mock("../src/utils/rehydrateFiles", () => ({
 vi.mock("../src/utils/imageCompression", () => ({
   compressExcalidrawFiles: vi.fn(async (files) => ({ files, changed: false })),
 }));
-vi.mock("@excalidraw/excalidraw", () => ({ exportToSvg: vi.fn() }));
+vi.mock("@excalidraw/excalidraw", () => ({ exportScene: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 const ref = <T,>(current: T) => ({ current });
 const remote = {

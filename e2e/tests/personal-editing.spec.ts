@@ -63,6 +63,52 @@ test.describe("personal editing", () => {
     expect(realtime).toEqual([]);
   });
 
+  test("opens a scene that needs repairs without writing it back", async ({
+    page,
+    request,
+  }) => {
+    const base = {
+      y: 0,
+      width: 100,
+      height: 60,
+      angle: 0,
+      strokeColor: "#1e1e1e",
+      backgroundColor: "transparent",
+      isDeleted: false,
+      version: 1,
+      versionNonce: 1,
+      seed: 1,
+    };
+    // Written by an API client: no order keys and an old arrow binding.
+    const { version } = await updateDrawing(request, drawingId, {
+      elements: [
+        { ...base, id: "box", type: "rectangle", x: 0 },
+        {
+          ...base,
+          id: "arrow",
+          type: "arrow",
+          x: -100,
+          height: 0,
+          points: [
+            [0, 0],
+            [94, 0],
+          ],
+          endBinding: { elementId: "box", focus: 0, gap: 6 },
+        },
+      ],
+    });
+    await openEditor(page, drawingId);
+    await expect.poll(() => sceneIds(page)).toEqual(["box", "arrow"]);
+    // Longer than the autosave delay.
+    await page.waitForTimeout(4000);
+    expect((await getDrawing(request, drawingId)).version).toBe(version);
+
+    await moveElement(page, "box", 40);
+    await expect
+      .poll(async () => (await getDrawing(request, drawingId)).version)
+      .toBe(version! + 1);
+  });
+
   test("combines different edits made in two pages without asking", async ({
     context,
     request,

@@ -26,7 +26,7 @@ vi.mock("../src/utils/imageCompression", () => ({
   compressExcalidrawFiles: vi.fn(async (files) => ({ files, changed: false })),
 }));
 vi.mock("@excalidraw/excalidraw", () => ({
-  exportToSvg: vi.fn(),
+  exportScene: vi.fn(),
   restoreElements: (elements: any[]) => elements,
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), info: vi.fn() } }));

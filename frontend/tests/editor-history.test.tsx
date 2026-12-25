@@ -8,7 +8,7 @@ import { useEditorChrome } from "../src/pages/editor/useEditorChrome";
 import { useEditorPersistence } from "../src/pages/editor/useEditorPersistence";
 import { useEditorCommands } from "../src/pages/editor/useEditorCommands";
 import * as api from "../src/api";
-import { exportToSvg } from "@excalidraw/excalidraw";
+import { exportScene } from "@excalidraw/excalidraw";
 import { saveDrawingKeepalive } from "../src/pages/editor/keepaliveSave";
 import type { DrawingSnapshotFull } from "../src/api";
 import { validateEmbeddableUrl } from "../src/pages/editor/shared";
@@ -38,7 +38,7 @@ vi.mock("@excalidraw/excalidraw", () => {
         Help: () => null,
       },
     }),
-    exportToSvg: vi.fn(async () => ({ outerHTML: "<svg />" })),
+    exportScene: vi.fn(async () => ({ outerHTML: "<svg />" })),
   };
 });
 const { updateDrawing } = vi.hoisted(() => ({ updateDrawing: vi.fn() }));
@@ -326,8 +326,11 @@ describe("isolated history preview", () => {
       expect(data.elements).toEqual(liveElements);
       expect(data.files ?? {}).not.toHaveProperty("oldImage");
     });
-    expect(exportToSvg).toHaveBeenCalledWith(
-      expect.objectContaining({ elements: liveElements, files: liveFiles }),
+    expect(exportScene).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "svg",
+        data: { elements: liveElements, files: liveFiles },
+      }),
     );
     expect(saveDrawingKeepalive).toHaveBeenCalledWith(
       "drawing",
@@ -518,7 +521,7 @@ describe("paused and failed saves", () => {
     const h = persistenceHarness();
     await render(<h.Harness />);
     let finishSvg!: (svg: any) => void;
-    vi.mocked(exportToSvg).mockReturnValueOnce(
+    vi.mocked(exportScene).mockReturnValueOnce(
       new Promise((resolve) => {
         finishSvg = resolve;
       }),

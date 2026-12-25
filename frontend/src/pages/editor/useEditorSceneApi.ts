@@ -32,12 +32,14 @@ export const useEditorSceneApi = ({
 
   const setExcalidrawAPI = useCallback(
     (api: any) => {
+      // The engine reports null when it unmounts. Keep the last editor so a save
+      // that is still running can finish; loading a drawing clears the ref.
+      if (!api) return;
       excalidrawAPIRef.current = api;
       if (import.meta.env.DEV) {
         (window as any).__EXCALIDASH_EXCALIDRAW_API__ = api;
       }
       if (
-        api &&
         typeof api.addFiles === "function" &&
         !patchedAddFilesApisRef.current.has(api as object)
       ) {

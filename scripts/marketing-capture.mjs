@@ -309,16 +309,11 @@ try {
         }
         elements = elements.filter((e) => !e.isDeleted);
         const files = scene.files || {};
-        const appState = {
-          viewBackgroundColor: "#ffffff",
-          exportBackground: true,
-          exportWithDarkMode: false,
-        };
-        const svg = await ex.exportToSvg({
-          elements,
-          files,
-          appState,
-          exportPadding: 30,
+        const appState = { viewBackgroundColor: "#ffffff" };
+        const svg = await ex.exportScene({
+          type: "svg",
+          data: { elements, files, appState },
+          config: { padding: 30 },
         });
         await document.fonts.ready;
         return { elements, files, appState, preview: svg.outerHTML };

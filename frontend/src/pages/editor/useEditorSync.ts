@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { MutableRefObject } from "react";
-import { restoreElements } from "@excalidraw/excalidraw";
 import { toast } from "sonner";
 import * as api from "../../api";
 import { rehydrateFilesFromUrls } from "../../utils/rehydrateFiles";
+import { canonicalElements } from "./canonicalElements";
 import { mergeScenes, sameSceneContent } from "./sceneMerge";
 import type { MergeSide } from "./sceneMerge";
 import { getPersistedAppState } from "./shared";
@@ -32,16 +32,6 @@ type SyncParams = {
     files: Record<string, any>,
   ) => readonly any[];
 };
-
-/**
- * Bring stored elements to the form the canvas holds them in. Excalidraw fills
- * in missing fields on load; without this every such field would look like an
- * edit made on this page.
- */
-const normalize = (elements: readonly any[]): any[] =>
-  restoreElements(structuredClone(elements) as any, null, {
-    repairBindings: true,
-  }) as any[];
 
 const isInline = (file: any): boolean =>
   typeof file?.dataURL === "string" && file.dataURL.startsWith("data:");
@@ -123,11 +113,11 @@ export const useEditorSync = ({
       ...fetched,
       ...editor.getFiles(),
     };
-    const theirs = normalize(
+    const theirs = canonicalElements(
       normalizeImageElementStatus(latest.elements, files),
     );
     const result = mergeScenes(
-      normalize(refs.lastPersistedElements.current),
+      canonicalElements(refs.lastPersistedElements.current),
       theirs,
       editor.getSceneElementsIncludingDeleted(),
       prefer,
@@ -217,9 +207,9 @@ export const useEditorSync = ({
   useEffect(() => {
     if (!isReady || !draftsReady || storedDrafts.length === 0) return;
     if (refs.currentDrawingVersion.current === null) return;
-    const server = normalize(refs.lastPersistedElements.current);
+    const server = canonicalElements(refs.lastPersistedElements.current);
     const saved = storedDrafts.filter((draft) =>
-      sameSceneContent(normalize(draft.elements), server),
+      sameSceneContent(canonicalElements(draft.elements), server),
     );
     if (saved.length > 0) void discard(saved);
   }, [discard, draftsReady, isReady, refs, storedDrafts]);
