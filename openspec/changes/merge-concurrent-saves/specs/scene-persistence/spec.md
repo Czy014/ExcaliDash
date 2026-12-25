@@ -2,7 +2,7 @@
 
 ### Requirement: Scene saves SHALL guard supplied versions
 
-All editor scene updates SHALL include the loaded base version, including autosave, manual, queued, navigation and unload saves; unknown versions MUST NOT be sent. The server SHALL check supplied `version` with a conditional update in the write transaction. Stale writes SHALL return HTTP 409 and `VERSION_CONFLICT` without changing the scene. Success SHALL increment and return the version. The editor SHALL adopt a newer version only by merging that version's scene. It MUST NOT bypass a conflict pause by omitting or replacing the version or using another save path.
+Every editor scene save, on any path, SHALL include the loaded base version; unknown versions MUST NOT be sent. The server SHALL check a supplied `version` with a conditional update in the write transaction. Stale writes SHALL return HTTP 409 and `VERSION_CONFLICT` without changing the scene. Success SHALL increment and return the version. The editor SHALL adopt a newer version only by merging its scene, and MUST NOT bypass a conflict pause by omitting or replacing the version.
 
 #### Scenario: Reject a stale version
 

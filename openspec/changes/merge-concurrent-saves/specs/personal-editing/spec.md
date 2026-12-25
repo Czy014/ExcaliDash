@@ -9,7 +9,7 @@
 
 ### Requirement: Diverging edits SHALL be merged and only clashes resolved explicitly
 
-After a version conflict the editor SHALL read the newer scene and merge it with the canvas against the last version both sides shared. Edits to different elements, or to different fields of one element, SHALL be combined and saved without user action. If the same field changed on both sides, or an element was deleted on one side and edited on the other, the editor MUST NOT choose silently: it SHALL keep the canvas and draft, pause autosaves and associated preview writes, list the affected elements and let the user keep either side for them, load the latest version, or save a copy. Failures SHALL leave the scene recoverable.
+After a version conflict the editor SHALL merge the newer scene into the canvas against the last shared version. Edits to different elements or fields SHALL be combined and saved without user action. When both sides changed one field, or one side deleted what the other edited, the editor MUST NOT choose silently: it SHALL keep canvas and draft, pause scene and preview writes, list the elements, and offer either side, the latest version or a copy. Failures SHALL leave the scene recoverable.
 
 #### Scenario: Combine edits to different elements
 
