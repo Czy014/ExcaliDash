@@ -6,14 +6,24 @@ Define editing and recovery contracts for independent pages in a personal drawin
 
 ## Requirements
 
-### Requirement: Save conflicts SHALL require an explicit resolution
+### Requirement: Diverging edits SHALL be merged and only clashes resolved explicitly
 
-After a version conflict on the original drawing, the editor SHALL retain this page's scene and draft, pause autosaves and associated preview writes to the original, and visibly indicate unsaved changes. It MUST NOT merge automatically, retry automatically with a newer version or force an overwrite. The user SHALL be able to load the latest version or save this page's scene as a copy, and failures SHALL leave the scene recoverable.
+After a version conflict the editor SHALL merge the newer scene into the canvas against the last shared version. Edits to different elements or fields SHALL be combined and saved without user action. When both sides changed one field, or one side deleted what the other edited, the editor MUST NOT choose silently: it SHALL keep canvas and draft, pause scene and preview writes, list the elements, and offer either side, the latest version or a copy. Failures SHALL leave the scene recoverable.
+
+#### Scenario: Combine edits to different elements
+
+- **WHEN** pages A and B edit different elements from version 10 and A saves version 11
+- **THEN** B merges version 11 into its canvas, saves version 12 with both edits and shows no conflict
 
 #### Scenario: Keep the losing page unchanged
 
-- **WHEN** pages A and B edit from version 10, A saves version 11 and B receives a version conflict
-- **THEN** B retains its canvas and draft in a conflict state, version 11 retains A's content, and B's queued and navigation saves stop writing to the original
+- **WHEN** A and B move the same element from version 10 to different positions and A saves first
+- **THEN** B keeps its canvas and draft in a conflict state naming that element, and stops writing to the original until the user decides
+
+#### Scenario: Settle a clash
+
+- **WHEN** the user keeps their own side or uses the other version
+- **THEN** only the clashing fields take that side, all other edits of both sides are kept, and saving resumes; if the other version cannot be read, the conflict state remains
 
 #### Scenario: Load the latest scene safely
 
@@ -39,6 +49,11 @@ The editor SHALL persist unsaved scenes, base versions and required images as lo
 - **WHEN** a page closes after its unsaved draft has been successfully stored locally and the drawing is reopened
 - **THEN** the user can recover that draft, including images not yet uploaded; an older base version requires conflict resolution instead of an automatic write
 
+#### Scenario: Forget a draft that was saved
+
+- **WHEN** a drawing is opened and a stored draft has the same content as the server's scene
+- **THEN** the draft is removed without being offered for recovery
+
 #### Scenario: Isolate two pages and two accounts
 
 - **WHEN** independent or duplicated tabs create different drafts for a drawing, or the browser switches accounts
@@ -49,19 +64,19 @@ The editor SHALL persist unsaved scenes, base versions and required images as lo
 - **WHEN** local storage is disabled, fails to write or runs out of space
 - **THEN** the page does not claim local protection; versioned server saves remain possible, and failures retain the canvas with an unsaved warning
 
-### Requirement: Clean pages SHALL refresh without overwriting local edits
+### Requirement: Open pages SHALL pick up newer versions without losing local edits
 
-When a drawing page regains focus with no unsaved edits, pending saves or drafts awaiting recovery, it SHALL check and load newer server content on demand. A page with local edits or conflicts MUST NOT replace its canvas automatically, including when edits begin during a refresh. A network failure SHALL retain the current scene, and reconnection SHALL continue to use version checks.
+A visible drawing page SHALL check the server for a newer version periodically and when it regains focus, visibility or connectivity, unless a save, conflict, history restore or draft offer is pending. It SHALL merge a newer scene into the canvas without resetting the viewport, and MUST NOT replace elements during a pointer gesture or text edit. A clean page MUST NOT write the merged scene back. A failed read SHALL retain the current scene and its base version.
 
 #### Scenario: Refresh a clean page
 
-- **WHEN** B has no local edits, A has saved a newer version and the user returns to B
-- **THEN** B displays the latest server scene after a successful read without a real-time connection
+- **WHEN** B is open without local edits and A saves a newer version
+- **THEN** B shows A's scene within seconds, without a real-time connection and without saving
 
 #### Scenario: Protect edits made while refreshing
 
-- **WHEN** local edits already exist or begin while the page checks for a newer version
-- **THEN** the returned scene does not replace the local canvas and a later save with an old version enters explicit conflict resolution
+- **WHEN** local edits exist or begin while the page reads a newer version
+- **THEN** they are merged with that version, and clashes enter explicit conflict resolution
 
 ### Requirement: Editor SHALL use independent HTTP editing
 
@@ -99,3 +114,17 @@ The library, Settings, live editor and history preview SHALL use English regardl
 
 - **WHEN** a browser using a Chinese locale and a stored Chinese language preference opens the library, Settings or a drawing
 - **THEN** navigation and editor controls use English, no language selector is shown and user content retains its original text
+
+### Requirement: Opening a drawing SHALL NOT write it
+
+Opening a drawing and leaving it unedited MUST NOT save its scene, also when the engine repairs or migrates elements while loading them. Such repairs SHALL be stored together with the next edit.
+
+#### Scenario: Open a scene that needs repairs
+
+- **WHEN** a user opens a drawing whose elements lack order keys or use an older arrow binding format and does not edit it
+- **THEN** the drawing is shown repaired and its stored version stays the same
+
+#### Scenario: Edit a repaired scene
+
+- **WHEN** the user then edits one element
+- **THEN** one save stores the edit and the repairs
