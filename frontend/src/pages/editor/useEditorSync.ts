@@ -6,7 +6,7 @@ import { rehydrateFilesFromUrls } from "../../utils/rehydrateFiles";
 import { canonicalElements } from "./canonicalElements";
 import { mergeScenes, sameSceneContent } from "./sceneMerge";
 import type { MergeSide } from "./sceneMerge";
-import { getPersistedAppState } from "./shared";
+import { getPersistedAppState, getStoredFileRefs } from "./shared";
 import type { useEditorDrafts } from "./useEditorDrafts";
 import type { MergeLatest, useEditorPersistence } from "./useEditorPersistence";
 import type { SceneLoaderRefs } from "./useEditorSceneLoader";
@@ -165,6 +165,10 @@ export const useEditorSync = ({
     refs.lastSyncedFiles.current = files;
     refs.lastPersistedFiles.current = Object.fromEntries(
       Object.keys(theirFiles).map((id) => [id, files[id]]),
+    );
+    Object.assign(
+      refs.uploadedRefs.current,
+      getStoredFileRefs(drawingId, theirFiles),
     );
     refs.lastPersistedElements.current = structuredClone(theirs);
     refs.lastPersistedAppState.current = theirAppState;

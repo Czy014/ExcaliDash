@@ -77,3 +77,50 @@ test("creates a complete local conflict copy whose images survive deletion of th
     await deleteDrawing(request, original.id).catch(() => undefined);
   }
 });
+
+test("does not upload images again that the drawing already stores", async ({
+  context,
+  request,
+}) => {
+  const drawing = await createDrawing(request, {
+    name: `Personal_Reopen_${Date.now()}`,
+  });
+  try {
+    const first = await context.newPage();
+    await openEditor(first, drawing.id);
+    await insertElement(first, "photo", true);
+    await expect(first.getByTestId("save-status")).toHaveText("Saved");
+    await expect
+      .poll(async () =>
+        Object.values((await getDrawing(request, drawing.id)).files ?? {}).map(
+          (file: any) => file.dataURL.startsWith("/api/files/"),
+        ),
+      )
+      .toEqual([true]);
+    await first.close();
+
+    const page = await context.newPage();
+    const uploads: string[] = [];
+    const saves: any[] = [];
+    page.on("request", (req) => {
+      if (req.method() !== "PUT") return;
+      const { pathname } = new URL(req.url());
+      if (pathname.includes("/files/")) uploads.push(pathname);
+      else if (pathname.endsWith(`/drawings/${drawing.id}`))
+        saves.push(req.postData());
+    });
+    await openEditor(page, drawing.id);
+    await expect(() => imageSize(page, "file-photo")).toPass();
+    // Longer than the interval that looks for new images.
+    await page.waitForTimeout(5000);
+    await moveElement(page, "photo", 300);
+    await expect(page.getByTestId("save-status")).toHaveText("Saved");
+    await expect.poll(() => saves.length).toBeGreaterThan(0);
+    expect(uploads).toEqual([]);
+    expect(saves.some((body) => body.includes("data:image"))).toBe(false);
+    await page.reload();
+    await expect(() => imageSize(page, "file-photo")).toPass();
+  } finally {
+    await deleteDrawing(request, drawing.id);
+  }
+});

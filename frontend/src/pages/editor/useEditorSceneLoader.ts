@@ -4,7 +4,12 @@ import { toast } from "sonner";
 import * as api from "../../api";
 import { rehydrateFilesProgressive } from "../../utils/rehydrateFiles";
 import { canonicalElements } from "./canonicalElements";
-import { getPersistedAppState, hasRenderableElements } from "./shared";
+import {
+  getPersistedAppState,
+  getStoredFileRefs,
+  hasRenderableElements,
+} from "./shared";
+import type { UploadedFileRefs } from "./shared";
 
 type AccessLevel = "none" | "owner";
 
@@ -27,6 +32,7 @@ type SceneLoaderParams = {
     hasSceneChangesSinceLoad: MutableRefObject<boolean>;
     excalidrawAPI: MutableRefObject<any>;
     latestAppState: MutableRefObject<any>;
+    uploadedRefs: MutableRefObject<UploadedFileRefs>;
     isBootstrappingScene: MutableRefObject<boolean>;
     hasHydratedInitialScene: MutableRefObject<boolean>;
   };
@@ -147,6 +153,7 @@ export const useEditorSceneLoader = ({
         refs.latestElements.current = elements;
         refs.initialSceneElements.current = elements;
         refs.latestFiles.current = files;
+        refs.uploadedRefs.current = getStoredFileRefs(id, files);
         refs.lastSyncedFiles.current = files;
         refs.lastPersistedFiles.current = files;
         refs.currentDrawingVersion.current =

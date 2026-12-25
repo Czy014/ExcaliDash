@@ -218,6 +218,7 @@ const ExcalidrawEditor: React.FC = () => {
       hasSceneChangesSinceLoad: hasSceneChangesSinceLoadRef,
       excalidrawAPI,
       latestAppState: latestAppStateRef,
+      uploadedRefs: uploadedFileRefsRef,
       isBootstrappingScene,
       hasHydratedInitialScene,
     }),

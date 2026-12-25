@@ -186,6 +186,21 @@ export const getFilesDelta = (
  */
 export type UploadedFileRefs = Record<string, string>;
 
+/** Refs of the images a loaded drawing already stores on the server. */
+export const getStoredFileRefs = (
+  drawingId: string,
+  files: Record<string, any> | null | undefined,
+): UploadedFileRefs =>
+  Object.fromEntries(
+    Object.entries(files ?? {})
+      .filter(
+        ([, file]) =>
+          typeof file?.dataURL === "string" &&
+          file.dataURL.startsWith(`/api/files/${drawingId}/`),
+      )
+      .map(([fileId, file]) => [fileId, file.dataURL]),
+  );
+
 /**
  * Replace the inline base64 dataURL of any already-uploaded file with a small
  * metadata + ref entry so scene PUTs carry KB, not MB.
