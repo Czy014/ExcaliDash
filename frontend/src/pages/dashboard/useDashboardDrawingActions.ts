@@ -1,5 +1,4 @@
 import React, { useCallback, useMemo, useState } from "react";
-import type { NavigateFunction } from "react-router-dom";
 import * as api from "../../api";
 import type { DrawingSummary } from "../../types";
 
@@ -12,7 +11,7 @@ type UseDashboardDrawingActionsParams = {
   setTotalCount: React.Dispatch<React.SetStateAction<number>>;
   uploadFiles: (files: File[], collectionId: string | null) => Promise<void>;
   refreshData: () => void;
-  navigate: NavigateFunction;
+  openDrawing: (id: string) => void;
 };
 
 export const useDashboardDrawingActions = ({
@@ -24,7 +23,7 @@ export const useDashboardDrawingActions = ({
   setTotalCount,
   uploadFiles,
   refreshData,
-  navigate,
+  openDrawing,
 }: UseDashboardDrawingActionsParams) => {
   const [drawingToDelete, setDrawingToDelete] = useState<string | null>(null);
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
@@ -44,7 +43,7 @@ export const useDashboardDrawingActions = ({
         "Untitled Drawing",
         targetCollectionId,
       );
-      navigate(`/editor/${id}`);
+      openDrawing(id);
     } catch (err) {
       console.error(err);
     }

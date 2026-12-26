@@ -2,6 +2,7 @@ import * as api from "../api";
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext";
+import { useLibraryPath } from "../utils/libraryPath";
 import { usePreference } from "../context/PreferencesContext";
 import { useEditorChrome } from "./editor/useEditorChrome";
 import { useEditorAutoHide } from "./editor/useEditorAutoHide";
@@ -37,6 +38,7 @@ const ExcalidrawEditor: React.FC = () => {
   useKeyboardLayoutFix();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const libraryPath = useLibraryPath();
   const { theme, toggleTheme } = useTheme();
   const [accessLevel, setAccessLevel] = useState<"none" | "owner">("none");
   const canEdit = accessLevel === "owner";
@@ -240,6 +242,7 @@ const ExcalidrawEditor: React.FC = () => {
   const recovery = useEditorRecovery({
     drawingId: id,
     drawingName,
+    libraryPath,
     refs: sceneLoaderRefs,
     drafts,
     persistence,
@@ -322,6 +325,7 @@ const ExcalidrawEditor: React.FC = () => {
     drawingName,
     enqueueSceneSave,
     isSavingOnLeave,
+    libraryPath,
     newName,
     refs: commandRefs,
     resolveSafeSnapshot,
@@ -359,7 +363,7 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
         onLibraryChange={handleLibraryChange}
-        onNavigateHome={() => navigate("/")}
+        onNavigateHome={() => navigate(libraryPath)}
         onNewNameChange={setNewName}
         onRenameBlur={() => setIsRenaming(false)}
         onRenameStart={handleRenameStart}

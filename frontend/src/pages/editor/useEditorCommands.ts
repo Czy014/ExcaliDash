@@ -66,6 +66,7 @@ type UseEditorCommandsParams = {
     files?: Record<string, any>,
     options?: { suppressErrors?: boolean },
   ) => Promise<void>;
+  libraryPath: string;
   setAutoHideEnabled: (enabled: boolean) => void;
   setDrawingName: (name: string) => void;
   setIsHeaderVisible: (visible: boolean) => void;
@@ -82,6 +83,7 @@ export const useEditorCommands = ({
   drawingName,
   enqueueSceneSave,
   isSavingOnLeave,
+  libraryPath,
   newName,
   refs,
   resolveSafeSnapshot,
@@ -291,12 +293,13 @@ export const useEditorCommands = ({
     } finally {
       setIsSavingOnLeave(false);
     }
-    if (shouldNavigate) navigate("/");
+    if (shouldNavigate) navigate(libraryPath);
   }, [
     canEdit,
     drawingId,
     enqueueSceneSave,
     isSavingOnLeave,
+    libraryPath,
     navigate,
     refs,
     resolveSafeSnapshot,

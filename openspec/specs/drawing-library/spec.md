@@ -15,6 +15,11 @@ The system SHALL support creating, opening, renaming, organizing and trashing dr
 - **WHEN** a user opens an existing collection
 - **THEN** its drawings appear without drawings from Unorganized or other collections
 
+#### Scenario: Return from a drawing
+
+- **WHEN** a user opens a drawing from a collection or Unorganized and then uses the editor's back button, also after a reload
+- **THEN** the same view is selected again, while a drawing opened directly by its address returns to all drawings
+
 #### Scenario: Recover a drawing from trash
 
 - **WHEN** a user moves a drawing to Trash and then restores it

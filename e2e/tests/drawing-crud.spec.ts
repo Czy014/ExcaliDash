@@ -2,7 +2,9 @@ import { test, expect } from "@playwright/test";
 import { openWorkspaceMenu } from "./helpers/sidebar";
 import {
   API_URL,
+  createCollection,
   createDrawing,
+  deleteCollection,
   deleteDrawing,
   getDrawing,
   listDrawings,
@@ -161,6 +163,47 @@ test.describe("Drawing Creation", () => {
 
     await page.waitForURL("/");
     await expect(page.getByPlaceholder("Search drawings...")).toBeVisible();
+  });
+
+  test("should return to the collection the drawing was opened from", async ({
+    page,
+    request,
+  }) => {
+    const collection = await createCollection(request, `Back_${Date.now()}`);
+    const drawing = await createDrawing(request, {
+      name: `BackToCollection_${Date.now()}`,
+      collectionId: collection.id,
+    });
+    createdDrawingIds.push(drawing.id);
+    const canvas = page.locator("canvas.excalidraw__canvas.interactive");
+    const goBack = async () => {
+      await expect(canvas).toBeVisible();
+      await revealEditorHeader(page);
+      await page.locator("header button").first().click();
+      await expect(page).toHaveURL(`/collections?id=${collection.id}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: collection.name }),
+      ).toBeVisible();
+    };
+
+    try {
+      await page.goto("/");
+      await page
+        .getByRole("navigation")
+        .getByRole("button", { name: collection.name })
+        .first()
+        .click();
+      const card = page.locator(`#drawing-card-${drawing.id}`);
+      await card.click();
+      await goBack();
+
+      await card.click();
+      await expect(canvas).toBeVisible();
+      await page.reload();
+      await goBack();
+    } finally {
+      await deleteCollection(request, collection.id);
+    }
   });
 });
 

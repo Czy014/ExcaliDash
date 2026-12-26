@@ -7,7 +7,10 @@ import { useEditorPersistence } from "../src/pages/editor/useEditorPersistence";
 import { rehydrateFilesForExport } from "../src/utils/rehydrateFiles";
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => navigate,
+  useLocation: vi.fn(),
+}));
 vi.mock("../src/api", () => ({
   getDrawing: vi.fn(),
   createDrawing: vi.fn(),
@@ -105,6 +108,7 @@ const harness = () => {
     const nextRecovery = useEditorRecovery({
       drawingId,
       drawingName: "Local drawing",
+      libraryPath: "/collections?id=papers",
       refs,
       drafts,
       persistence: nextPersistence,
@@ -233,7 +237,9 @@ describe("explicit recovery", () => {
       },
     );
     expect(api.saveDrawingScene).not.toHaveBeenCalled();
-    expect(navigate).toHaveBeenCalledWith("/editor/copy");
+    expect(navigate).toHaveBeenCalledWith("/editor/copy", {
+      state: { from: "/collections?id=papers" },
+    });
   });
   it.each(["create", "image"])(
     "keeps the conflict and draft if %s fails",

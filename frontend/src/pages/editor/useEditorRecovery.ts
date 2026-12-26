@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { fromLibrary } from "../../utils/libraryPath";
 import * as api from "../../api";
 import { rehydrateFilesForExport } from "../../utils/rehydrateFiles";
 import { getPersistedAppState, getRequiredSceneFiles } from "./shared";
@@ -15,6 +16,7 @@ type RecoveryParams = {
   drawingName: string;
   refs: SceneLoaderRefs;
   uploadedRefs: MutableRefObject<Record<string, string>>;
+  libraryPath: string;
   drafts: ReturnType<typeof useEditorDrafts>;
   persistence: ReturnType<typeof useEditorPersistence>;
   invalidateFileLoads: () => void;
@@ -31,6 +33,7 @@ type RecoveryParams = {
 export const useEditorRecovery = ({
   drawingId,
   drawingName,
+  libraryPath,
   refs,
   drafts,
   persistence,
@@ -155,7 +158,7 @@ export const useEditorRecovery = ({
         await drafts.acknowledge(discardedRevision);
         if (!isCurrent(session, editor)) return;
         // Keep original writes paused until the new drawing gets its own refs.
-        navigate(`/editor/${copy.id}`);
+        navigate(`/editor/${copy.id}`, fromLibrary(libraryPath));
         return;
       }
       if (operation === "draft" && draft) {

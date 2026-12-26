@@ -9,7 +9,7 @@ const { route } = vi.hoisted(() => ({ route: { id: "drawing" } }));
 vi.mock("react-router-dom", () => ({
   useParams: () => route,
   useNavigate: vi.fn(),
-  useLocation: vi.fn(),
+  useLocation: () => ({ state: null }),
 }));
 vi.mock("@excalidraw/excalidraw", () => ({ exportScene: vi.fn() }));
 vi.mock("../src/api", () => ({

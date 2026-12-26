@@ -18,6 +18,7 @@ import { useDashboardDrawingActions } from "./dashboard/useDashboardDrawingActio
 import { useDashboardSelection } from "./dashboard/useDashboardSelection";
 import { useDashboardSort } from "./dashboard/useDashboardSort";
 import { displayFontFamily } from "../utils/displayFont";
+import { fromLibrary } from "../utils/libraryPath";
 const PAGE_SIZE = 24;
 export const Dashboard: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -41,6 +42,8 @@ export const Dashboard: React.FC = () => {
       navigate(`/collections?id=${id}`);
     }
   };
+  const openDrawing = (id: string) =>
+    navigate(`/editor/${id}`, fromLibrary(location.pathname + location.search));
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -128,7 +131,7 @@ export const Dashboard: React.FC = () => {
     setTotalCount,
     uploadFiles,
     refreshData,
-    navigate,
+    openDrawing,
   });
   const collectionActions = useDashboardCollectionActions({
     selectedCollectionId,
@@ -239,7 +242,7 @@ export const Dashboard: React.FC = () => {
           onDelete={actions.handleDeleteDrawing}
           onDuplicate={actions.handleDuplicateDrawing}
           onMoveToCollection={actions.handleMoveToCollection}
-          onOpenDrawing={(id) => navigate(`/editor/${id}`)}
+          onOpenDrawing={openDrawing}
           onMouseDown={actions.handleCardMouseDown}
           onDragStart={actions.handleCardDragStart}
           onPreviewGenerated={actions.handlePreviewGenerated}

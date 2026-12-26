@@ -193,6 +193,7 @@ function persistenceHarness() {
       resolveSafeSnapshot,
     });
     const nextCommands = useEditorCommands({
+      libraryPath: "/",
       autoHideEnabled: false,
       canEdit: true,
       drawingId: "drawing",
