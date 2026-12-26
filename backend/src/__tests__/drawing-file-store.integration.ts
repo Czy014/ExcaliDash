@@ -403,4 +403,21 @@ describe("DrawingFile store (database-bytes mode)", () => {
       .attach("archive", exported.body, "backup.excalidash");
     expect(imported.status).toBe(200);
   });
+
+  it("does not count image reads against the general rate limit", async () => {
+    const drawing = await createDrawing(owner.id);
+    const url = `/files/${drawing.id}/budget-file`;
+    await agent
+      .put(`/drawings/${drawing.id}/files/budget-file`)
+      .set("User-Agent", userAgent)
+      .set(csrfHeaderName, csrfToken)
+      .set("Content-Type", "image/png")
+      .send(PNG_BYTES)
+      .expect(200);
+
+    const image = await agent.get(url).expect(200);
+    expect(image.headers["ratelimit-remaining"]).toBeUndefined();
+    const list = await agent.get("/drawings").expect(200);
+    expect(list.headers["ratelimit-remaining"]).toBeDefined();
+  });
 });

@@ -270,6 +270,8 @@ app.use(express.json({ limit: BODY_LIMIT }));
 app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
 const isVersionPoll = (req: express.Request): boolean =>
   req.method === "GET" && /^\/drawings\/[^/]+\/version$/.test(req.path);
+const isImageRead = (req: express.Request): boolean =>
+  req.method === "GET" && /^\/files\/[^/]+\/[^/]+$/.test(req.path);
 app.use((req, res, next) => {
   const requestId = req.headers["x-request-id"] || "unknown";
   const contentLength = req.headers["content-length"];
@@ -300,9 +302,10 @@ const generalRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   validate: { trustProxy: false, xForwardedForHeader: false },
-  // Open editors poll this constant-size read; it must not use up the budget
-  // that saves and image requests need.
-  skip: isVersionPoll,
+  // Open editors poll the constant-size version, and opening one drawing reads
+  // each of its images, which can be hundreds. Neither may use up the budget
+  // that every page and tool behind the same proxy shares for saves.
+  skip: (req) => isVersionPoll(req) || isImageRead(req),
 });
 app.use(generalRateLimiter);
 registerCsrfProtection({

@@ -19,6 +19,7 @@ type SyncParams = {
   isReady: boolean;
   refs: SceneLoaderRefs;
   mergeLatest: MutableRefObject<MergeLatest | null>;
+  loadImages: (files: Record<string, any>) => Promise<void>;
   drafts: Pick<
     ReturnType<typeof useEditorDrafts>,
     "ready" | "drafts" | "revision" | "acknowledge" | "discard"
@@ -53,6 +54,7 @@ export const useEditorSync = ({
   isReady,
   refs,
   mergeLatest: mergeLatestRef,
+  loadImages,
   drafts,
   persistence,
   setDrawingName,
@@ -174,6 +176,14 @@ export const useEditorSync = ({
     refs.lastPersistedAppState.current = theirAppState;
     refs.currentDrawingVersion.current = latest.version;
     setDrawingName(latest.name);
+    // Images that did not arrive with the merge keep loading behind it.
+    void loadImages(
+      Object.fromEntries(
+        Object.keys(fetched)
+          .filter((id) => !isInline(files[id]))
+          .map((id) => [id, files[id]]),
+      ),
+    );
 
     const appStateChanged = Object.keys(appState).some(
       (key) => (appState[key] ?? null) !== (theirAppState[key] ?? null),

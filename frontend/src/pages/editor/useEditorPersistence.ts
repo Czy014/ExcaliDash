@@ -11,6 +11,7 @@ import { exportScene } from "@excalidraw/excalidraw";
 import debounce from "lodash/debounce";
 import { toast } from "sonner";
 import * as api from "../../api";
+import { saveLibrary } from "./librarySync";
 import type { useEditorDrafts } from "./useEditorDrafts";
 import { compressExcalidrawFiles } from "../../utils/imageCompression";
 import { isDefaultPreviewBackground } from "../../utils/previewSvg";
@@ -541,7 +542,7 @@ export const useEditorPersistence = ({
 
   saveLibraryRef.current = async (items: any[]) => {
     try {
-      await api.updateLibrary(items);
+      await saveLibrary(items);
     } catch (err) {
       console.error("Failed to save library", err);
       toast.error("Failed to save library");

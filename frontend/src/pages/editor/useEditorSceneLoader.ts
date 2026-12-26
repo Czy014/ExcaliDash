@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import * as api from "../../api";
 import { rehydrateFilesProgressive } from "../../utils/rehydrateFiles";
 import { canonicalElements } from "./canonicalElements";
+import { loadLibrary } from "./librarySync";
 import {
   getPersistedAppState,
   getStoredFileRefs,
@@ -12,6 +13,8 @@ import {
 import type { UploadedFileRefs } from "./shared";
 
 type AccessLevel = "none" | "owner";
+
+const MISSING_IMAGES_TOAST = "missing-images";
 
 type SceneLoaderParams = {
   id: string | undefined;
@@ -79,6 +82,7 @@ export const useEditorSceneLoader = ({
   const fileLoadGeneration = useRef(0);
   const invalidateFileLoads = useCallback(() => {
     fileLoadGeneration.current += 1;
+    toast.dismiss(MISSING_IMAGES_TOAST);
   }, []);
   const resetRefs = useCallback(() => {
     refs.isBootstrappingScene.current = true;
@@ -99,13 +103,97 @@ export const useEditorSceneLoader = ({
     refs.excalidrawAPI.current = null;
   }, [refs]);
 
+  /**
+   * Stream referenced files into the canvas as they land, and offer another
+   * attempt for the ones that are used but could not be loaded.
+   */
+  const loadImages = useCallback(
+    async (files: Record<string, any>): Promise<void> => {
+      const generation = fileLoadGeneration.current;
+      const isStale = () => fileLoadGeneration.current !== generation;
+      // Files that arrive before the Excalidraw API is registered wait here
+      // and flush once it appears.
+      const pendingCanvasFiles: Record<string, any>[] = [];
+      let flushScheduled = false;
+      const scheduleFlush = () => {
+        if (flushScheduled) return;
+        flushScheduled = true;
+        setTimeout(() => {
+          flushScheduled = false;
+          if (isStale() || pendingCanvasFiles.length === 0) return;
+          if (pushToCanvas(pendingCanvasFiles)) pendingCanvasFiles.length = 0;
+          else scheduleFlush();
+        }, 50);
+      };
+      // `isSyncing` wraps the addFiles push so it doesn't trigger the local
+      // save loop.
+      const pushToCanvas = (batch: Record<string, any>[]): boolean => {
+        const editor = refs.excalidrawAPI.current;
+        if (typeof editor?.addFiles !== "function") return false;
+        refs.isSyncing.current = true;
+        try {
+          editor.addFiles(batch);
+        } finally {
+          refs.isSyncing.current = false;
+        }
+        return true;
+      };
+      const failed = await rehydrateFilesProgressive(
+        files,
+        (fileId, file) => {
+          // Written to all three in one step, so the inlined bytes are never
+          // diffed by getFilesDelta as a changed file and saved again. This
+          // mirrors compressedFilesResult in useEditorPersistence.
+          for (const known of [
+            refs.latestFiles,
+            refs.lastSyncedFiles,
+            refs.lastPersistedFiles,
+          ])
+            known.current = { ...known.current, [fileId]: file };
+          if (!pushToCanvas([file])) {
+            pendingCanvasFiles.push(file);
+            scheduleFlush();
+          }
+        },
+        isStale,
+      );
+      if (failed.length === 0 || isStale()) return;
+
+      const findMissing = () => {
+        const known = refs.latestFiles.current ?? {};
+        return Object.fromEntries(
+          refs.latestElements.current
+            .filter(({ isDeleted, fileId }) => !isDeleted && known[fileId])
+            .map(({ fileId }) => [fileId, known[fileId]])
+            .filter(([, file]) => !file.dataURL?.startsWith("data:")),
+        );
+      };
+      const count = Object.keys(findMissing()).length;
+      if (count === 0) return;
+      toast.error(
+        `${count} ${count === 1 ? "image" : "images"} could not be loaded`,
+        {
+          id: MISSING_IMAGES_TOAST,
+          duration: Infinity,
+          closeButton: true,
+          action: {
+            label: "Retry",
+            onClick: () => void loadImagesRef.current(findMissing()),
+          },
+        },
+      );
+    },
+    [refs],
+  );
+  const loadImagesRef = useRef(loadImages);
+
   useEffect(() => {
     // A slow, stale load must never write its result into the persistence refs
     // after the user has navigated to a different drawing — that is how one
     // drawing's data used to leak into another. The cleanup flips this flag and
     // every post-await step bails on it.
     let cancelled = false;
-    const generation = ++fileLoadGeneration.current;
+    invalidateFileLoads();
     resetRefs();
     setIsReady(false);
     setIsSceneLoading(true);
@@ -120,13 +208,9 @@ export const useEditorSceneLoader = ({
         return;
       }
       try {
-        const libraryItemsPromise = api.getLibrary().catch((err) => {
-          console.warn("Failed to load library, using empty:", err);
-          return [];
-        });
         const [data, libraryItems] = await Promise.all([
           api.getDrawing(id),
-          libraryItemsPromise,
+          loadLibrary(),
         ]);
         if (cancelled) return;
         setDrawingName(data.name);
@@ -185,77 +269,7 @@ export const useEditorSceneLoader = ({
           libraryItems,
         });
 
-        // Stream referenced files into the canvas as they land. Each hydrated
-        // dataURL is written into latestFiles AND lastSyncedFiles/
-        // lastPersistedFiles for the same fileId in the same step: this mirrors
-        // how compressedFilesResult is handled in useEditorPersistence, so the
-        // freshly-inlined bytes are never diffed by getFilesDelta as a "changed
-        // file" and re-uploaded/re-saved. `isSyncing` wraps the addFiles push so
-        // it doesn't trigger the local save loop. Every callback bails when
-        // the effect is cancelled (stale-load guard); files that resolve before
-        // the Excalidraw API is registered queue and flush once it appears.
-        const pendingCanvasFiles: Record<string, any>[] = [];
-        let flushScheduled = false;
-        const pushToCanvas = (batch: Record<string, any>[]): boolean => {
-          const excalidrawApi = refs.excalidrawAPI.current;
-          if (!excalidrawApi || typeof excalidrawApi.addFiles !== "function") {
-            return false;
-          }
-          refs.isSyncing.current = true;
-          try {
-            excalidrawApi.addFiles(batch);
-          } finally {
-            refs.isSyncing.current = false;
-          }
-          return true;
-        };
-        const flushPendingCanvasFiles = () => {
-          flushScheduled = false;
-          if (
-            cancelled ||
-            fileLoadGeneration.current !== generation ||
-            pendingCanvasFiles.length === 0
-          )
-            return;
-          if (pushToCanvas(pendingCanvasFiles)) {
-            pendingCanvasFiles.length = 0;
-            return;
-          }
-          if (!flushScheduled) {
-            flushScheduled = true;
-            setTimeout(flushPendingCanvasFiles, 50);
-          }
-        };
-        const handleFileReady = (
-          fileId: string,
-          hydratedFile: Record<string, any>,
-        ) => {
-          if (cancelled || fileLoadGeneration.current !== generation) return;
-          refs.latestFiles.current = {
-            ...refs.latestFiles.current,
-            [fileId]: hydratedFile,
-          };
-          refs.lastSyncedFiles.current = {
-            ...refs.lastSyncedFiles.current,
-            [fileId]: hydratedFile,
-          };
-          refs.lastPersistedFiles.current = {
-            ...refs.lastPersistedFiles.current,
-            [fileId]: hydratedFile,
-          };
-          if (!pushToCanvas([hydratedFile])) {
-            pendingCanvasFiles.push(hydratedFile);
-            if (!flushScheduled) {
-              flushScheduled = true;
-              setTimeout(flushPendingCanvasFiles, 50);
-            }
-          }
-        };
-        void rehydrateFilesProgressive(
-          files,
-          handleFileReady,
-          () => cancelled || fileLoadGeneration.current !== generation,
-        );
+        void loadImages(files);
       } catch (err) {
         if (cancelled) return;
         console.error("Failed to load drawing", err);
@@ -295,6 +309,7 @@ export const useEditorSceneLoader = ({
     loadData();
     return () => {
       cancelled = true;
+      invalidateFileLoads();
     };
   }, [
     id,
@@ -303,6 +318,8 @@ export const useEditorSceneLoader = ({
     computeElementOrderSig,
     refs,
     resetRefs,
+    invalidateFileLoads,
+    loadImages,
     setAccessLevel,
     setDrawingName,
     setInitialData,
@@ -310,5 +327,5 @@ export const useEditorSceneLoader = ({
     setIsSceneLoading,
     setLoadError,
   ]);
-  return { invalidateFileLoads };
+  return { invalidateFileLoads, loadImages };
 };

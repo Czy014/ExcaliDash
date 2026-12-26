@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
-import * as api from "../../api";
+import { saveLibrary } from "./librarySync";
 
 type UseLibraryImportFromUrlParams = {
   excalidrawAPIRef: RefObject<any>;
@@ -67,15 +67,13 @@ export const useLibraryImportFromUrl = ({
         if (blob.size > 10 * 1024 * 1024) {
           throw new Error("Library file is too large");
         }
-        await excalidrawAPIRef.current.updateLibrary({
+        const items = await excalidrawAPIRef.current.updateLibrary({
           libraryItems: blob,
           merge: true,
           defaultStatus: "published",
           openLibraryMenu: true,
         });
-        const updatedItems =
-          excalidrawAPIRef.current.getAppState().libraryItems || [];
-        await api.updateLibrary([...updatedItems]);
+        await saveLibrary(items);
         toast.success("Library imported successfully", {
           id: "library-import",
         });

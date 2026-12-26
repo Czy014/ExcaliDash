@@ -43,23 +43,33 @@ const blobToDataUrl = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
+type FetchedFile = {
+  /** Null on any failure: network error, non-2xx or unreadable body. */
+  dataURL: string | null;
+  /** Whether asking again may help: not for a file that does not exist. */
+  retryable: boolean;
+};
+
+const isTransientStatus = (status: number): boolean =>
+  status === 408 || status === 429 || status >= 500;
+
 /**
- * Fetch a stored file reference and return it as a base64 `data:` URL, or null
- * on any failure (network error, non-2xx, unreadable body). Best-effort: a
- * failed fetch must leave the original reference untouched rather than blank
- * the image.
+ * Fetch a stored file reference as a base64 `data:` URL. Best-effort: a failed
+ * fetch must leave the original reference untouched rather than blank the
+ * image.
  */
 const fetchAsDataUrl = async (
   url: string,
   mimeType: unknown,
   fallbackUrl?: string,
-): Promise<string | null> => {
+): Promise<FetchedFile> => {
   try {
     let response = await fetch(url, { credentials: "same-origin" });
     if (response.status === 404 && fallbackUrl) {
       response = await fetch(fallbackUrl, { credentials: "same-origin" });
     }
-    if (!response.ok) return null;
+    if (!response.ok)
+      return { dataURL: null, retryable: isTransientStatus(response.status) };
     const blob = await response.blob();
     const dataUrl = await blobToDataUrl(blob);
     // When the response has no (or a generic) Content-Type the resulting MIME
@@ -71,11 +81,17 @@ const fetchAsDataUrl = async (
       typeof mimeType === "string" &&
       /^image\//i.test(mimeType)
     ) {
-      return dataUrl.replace(/^data:[^;,]*(;base64,)/i, `data:${mimeType}$1`);
+      return {
+        dataURL: dataUrl.replace(
+          /^data:[^;,]*(;base64,)/i,
+          `data:${mimeType}$1`,
+        ),
+        retryable: false,
+      };
     }
-    return dataUrl;
+    return { dataURL: dataUrl, retryable: false };
   } catch {
-    return null;
+    return { dataURL: null, retryable: true };
   }
 };
 
@@ -132,7 +148,7 @@ export const rehydrateFilesForExport = async (
           const fallbackUrl = /^https?:\/\//i.test(originalUrl)
             ? originalUrl
             : undefined;
-          const dataURL = await fetchAsDataUrl(
+          const { dataURL } = await fetchAsDataUrl(
             `/api/files/${encodeURIComponent(drawingId)}/${encodeURIComponent(fileId)}`,
             file.mimeType,
             fallbackUrl,
@@ -165,6 +181,9 @@ export const rehydrateFilesForExport = async (
  */
 const REHYDRATE_CONCURRENCY = 6;
 
+/** Pauses before the files that failed are requested again, all together. */
+const RETRY_DELAYS_MS = [1_000, 4_000];
+
 /**
  * Progressive variant of {@link rehydrateFilesFromUrls}: instead of awaiting
  * the whole batch, it fetches each stored reference with bounded concurrency
@@ -173,8 +192,9 @@ const REHYDRATE_CONCURRENCY = 6;
  * by one.
  *
  * - Inline (`data:`) entries are skipped — they already render.
- * - A file whose fetch fails is dropped silently (no callback), leaving the
- *   original reference on the canvas rather than blanking the image.
+ * - Files whose fetch fails for a passing reason are requested again after all
+ *   others. The ids of those that still fail are returned; they get no
+ *   callback, leaving the original reference rather than blanking the image.
  * - `isCancelled` is polled before dispatching each fetch and again before
  *   each callback, so a stale load aborts without touching the new scene.
  */
@@ -182,29 +202,43 @@ export const rehydrateFilesProgressive = async (
   files: Record<string, any> | null | undefined,
   onFileReady: (fileId: string, file: Record<string, any>) => void,
   isCancelled?: () => boolean,
-): Promise<void> => {
-  if (!files || typeof files !== "object") return;
-  const entries = Object.entries(files).filter(([, file]) =>
+): Promise<string[]> => {
+  if (!files || typeof files !== "object") return [];
+  const failed = new Set<string>();
+  let entries = Object.entries(files).filter(([, file]) =>
     isRehydratableRef((file as any)?.dataURL),
   );
-  if (entries.length === 0) return;
+  let retry: typeof entries = [];
 
   let cursor = 0;
   const worker = async () => {
     while (cursor < entries.length) {
       if (isCancelled?.()) return;
-      const [fileId, file] = entries[cursor++];
-      const dataURL = await fetchAsDataUrl(
+      const entry = entries[cursor++];
+      const [fileId, file] = entry;
+      const { dataURL, retryable } = await fetchAsDataUrl(
         (file as any).dataURL,
         (file as any)?.mimeType,
       );
       if (isCancelled?.()) return;
       if (dataURL) {
+        failed.delete(fileId);
         onFileReady(fileId, { ...(file as any), dataURL });
+      } else {
+        failed.add(fileId);
+        if (retryable) retry.push(entry);
       }
     }
   };
 
-  const workerCount = Math.min(REHYDRATE_CONCURRENCY, entries.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  for (const delay of [0, ...RETRY_DELAYS_MS]) {
+    if (entries.length === 0 || isCancelled?.()) break;
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    cursor = 0;
+    retry = [];
+    const workerCount = Math.min(REHYDRATE_CONCURRENCY, entries.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    entries = retry;
+  }
+  return [...failed];
 };

@@ -121,6 +121,7 @@ const harness = () => {
       }),
     });
     const nextSync = useEditorSync({
+      loadImages: vi.fn(),
       drawingId,
       isReady: true,
       refs,

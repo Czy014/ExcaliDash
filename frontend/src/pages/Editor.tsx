@@ -226,7 +226,7 @@ const ExcalidrawEditor: React.FC = () => {
     }),
     [elementVersionMap, isSyncing],
   );
-  const { invalidateFileLoads } = useEditorSceneLoader({
+  const { invalidateFileLoads, loadImages } = useEditorSceneLoader({
     id,
     refs: sceneLoaderRefs,
     setAccessLevel,
@@ -259,6 +259,7 @@ const ExcalidrawEditor: React.FC = () => {
     isReady,
     refs: sceneLoaderRefs,
     mergeLatest: mergeLatestRef,
+    loadImages,
     drafts,
     persistence,
     setDrawingName,
