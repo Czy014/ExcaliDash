@@ -1,3 +1,5 @@
+import type { ExcalidrawInitialState } from "@excalidraw/excalidraw/types";
+
 export interface ElementVersionInfo {
   version: number;
   versionNonce: number;
@@ -301,4 +303,17 @@ export const validateEmbeddableUrl = (value: string): boolean => {
   } catch {
     return false;
   }
+};
+
+/**
+ * Open a drawing with all of it in view, clear of the toolbars and never
+ * enlarged. Without this a drawing larger than the window opens centered on the
+ * element closest to the origin.
+ */
+export const getInitialViewport = (
+  elements: readonly any[] = [],
+): ExcalidrawInitialState | undefined => {
+  const target = elements.filter((element) => element && !element.isDeleted);
+  if (target.length === 0) return undefined;
+  return { viewport: { target, fit: "scale-down", offsets: { ui: true } } };
 };

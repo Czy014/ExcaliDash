@@ -17,7 +17,7 @@ import { Toaster } from "sonner";
 import { InlineEditInput } from "../../components/InlineEditInput";
 import { GridStepSelector } from "../../components/GridStepSelector";
 import type { SaveState } from "./useEditorPersistence";
-import { UIOptions, validateEmbeddableUrl } from "./shared";
+import { getInitialViewport, UIOptions, validateEmbeddableUrl } from "./shared";
 
 const SAVE_STATUS: Record<
   SaveState,
@@ -93,6 +93,7 @@ type EditorViewProps = {
     files?: Record<string, any>,
   ) => void;
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
+  generateIdForFile: (file: File) => string | Promise<string>;
   onExportClick: () => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
@@ -130,6 +131,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onBackClick,
   onCanvasChange,
   onCanvasDropCapture,
+  generateIdForFile,
   onExportClick,
   onLibraryChange,
   onNavigateHome,
@@ -269,6 +271,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
           theme={theme === "dark" ? "dark" : "light"}
           langCode="en"
           initialData={initialData}
+          initialState={getInitialViewport(initialData.elements)}
+          generateIdForFile={generateIdForFile}
           onChange={onCanvasChange}
           onLibraryChange={onLibraryChange}
           onExcalidrawAPI={onSetExcalidrawAPI}

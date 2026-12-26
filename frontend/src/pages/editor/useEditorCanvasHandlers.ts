@@ -6,7 +6,9 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import { toast } from "sonner";
+import { readImageCompressionEnabled } from "../../utils/imageCompressionSettings";
 import {
+  createOriginalImageId,
   getDroppedImageFiles,
   loadDroppedImageData,
   MULTI_IMAGE_DROP_GAP,
@@ -23,6 +25,11 @@ import {
 // that never surface through onChange). Kept well above 1s: compression is now
 // memoized, so a tighter interval only burns main-thread cycles for no gain.
 const FILES_POLL_INTERVAL_MS = 2500;
+
+// Requests are limited to 50 MB, and base64 adds a third. An image that cannot
+// be stored would keep the whole drawing from being saved, so the canvas still
+// shrinks anything larger.
+const MAX_ORIGINAL_IMAGE_BYTES = 32 * 1024 * 1024;
 
 type CanvasHandlerRefs = {
   excalidrawAPI: MutableRefObject<any>;
@@ -206,6 +213,33 @@ export const useEditorCanvasHandlers = ({
     [canEdit, excalidrawAPIRef],
   );
 
+  const addOriginalImage = useCallback(
+    async (file: File): Promise<string> => {
+      const id = await createOriginalImageId(file);
+      const api = excalidrawAPIRef.current;
+      if (api.getFiles()[id]?.dataURL) return id;
+      const { mimeType, dataURL, created } = await loadDroppedImageData(file);
+      if (excalidrawAPIRef.current !== api)
+        throw new Error("Drawing was closed");
+      api.addFiles([{ id, mimeType, dataURL, created }]);
+      return id;
+    },
+    [excalidrawAPIRef],
+  );
+
+  // The canvas shrinks every added image to 1440 px unless its bytes are already
+  // known under the id returned here. An empty id keeps that behavior, but only
+  // when it is returned directly, not through a promise.
+  const generateIdForFile = useCallback(
+    (file: File): string | Promise<string> =>
+      readImageCompressionEnabled() ||
+      file.size > MAX_ORIGINAL_IMAGE_BYTES ||
+      !excalidrawAPIRef.current
+        ? ""
+        : addOriginalImage(file),
+    [addOriginalImage, excalidrawAPIRef],
+  );
+
   useEffect(() => {
     if (!canEdit || !drawingId || !isReady) return;
     const interval = window.setInterval(() => {
@@ -231,5 +265,5 @@ export const useEditorCanvasHandlers = ({
     latestElementsRef,
   ]);
 
-  return { handleCanvasChange, handleCanvasDropCapture };
+  return { handleCanvasChange, handleCanvasDropCapture, generateIdForFile };
 };

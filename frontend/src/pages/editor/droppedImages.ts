@@ -16,6 +16,23 @@ const createDroppedFileId = (): string =>
     ? crypto.randomUUID()
     : `dropped-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
+/** An id for an image that is stored exactly as the user added it. */
+export const createOriginalImageId = async (file: File): Promise<string> => {
+  try {
+    const digest = await crypto.subtle.digest(
+      "SHA-1",
+      await file.arrayBuffer(),
+    );
+    const hash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    return `original-${hash}`;
+  } catch {
+    // crypto.subtle needs a secure context, which plain http is not.
+    return createDroppedFileId();
+  }
+};
+
 const isSupportedDroppedImageFile = (file: File): boolean => {
   if (typeof file?.type === "string" && file.type.startsWith("image/")) {
     return true;
