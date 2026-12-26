@@ -9,7 +9,8 @@ import {
   makeSvgPreview,
   type LegacyExportDrawing,
 } from "./importHelpers";
-import { isDrawingFile } from "./isDrawingFile";
+import { isDrawingFile, isSceneImageFile } from "./isDrawingFile";
+import { loadSceneFromImage } from "./sceneImage";
 
 export const EXCALIDASH_REQUIRED_MESSAGE = "A .excalidash file is required.";
 
@@ -49,8 +50,9 @@ export const importDrawings = async (
       try {
         if (onProgress) onProgress(fileIndex, "processing", 0);
 
-        const text = await file.text();
-        const parsed = JSON.parse(text) as unknown;
+        const parsed: unknown = isSceneImageFile(file)
+          ? await loadSceneFromImage(file)
+          : JSON.parse(await file.text());
         const extracted = extractDrawingData(parsed);
         if (!extracted) throw new Error(`Invalid file structure: ${file.name}`);
 
@@ -61,7 +63,7 @@ export const importDrawings = async (
         );
 
         const payload = {
-          name: file.name.slice(0, file.name.lastIndexOf(".")),
+          name: file.name.replace(/(\.excalidraw)?\.[^.]+$/i, ""),
           elements: extracted.elements,
           appState: extracted.appState,
           files: extracted.files || null,

@@ -222,7 +222,7 @@ export const DashboardToolbar: React.FC<DashboardToolbarProps> = ({
         </div>
         <input
           type="file"
-          accept=".excalidraw,.json"
+          accept=".excalidraw,.json,.png,.svg"
           multiple
           className="hidden"
           id="dashboard-import"
