@@ -155,23 +155,23 @@ export const EditorView: React.FC<EditorViewProps> = ({
   >
     <header
       className={clsx(
-        "h-16 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center px-4 justify-between z-10 fixed top-0 left-0 right-0 transition-all duration-300",
+        "h-11 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center gap-3 px-3 justify-between z-10 fixed top-0 left-0 right-0 transition-all duration-300",
         isHeaderVisible ? "translate-y-0" : "-translate-y-full",
       )}
     >
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           onClick={onBackClick}
           disabled={isSavingOnLeave || resolving}
-          className={`flex items-center gap-2 p-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-full text-gray-600 dark:text-gray-300 disabled:opacity-50 disabled:cursor-wait transition-all duration-200 ${isSavingOnLeave ? "pr-4" : ""}`}
+          className={`flex items-center shrink-0 gap-2 p-1.5 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-full text-gray-600 dark:text-gray-300 disabled:opacity-50 disabled:cursor-wait transition-all duration-200 ${isSavingOnLeave ? "pr-4" : ""}`}
         >
           {isSavingOnLeave ? (
             <>
-              <Loader2 size={20} className="animate-spin" />
+              <Loader2 size={18} className="animate-spin" />
               <span className="text-sm font-medium">Saving changes...</span>
             </>
           ) : (
-            <ArrowLeft size={20} />
+            <ArrowLeft size={18} />
           )}
         </button>
         {isRenaming ? (
@@ -182,20 +182,21 @@ export const EditorView: React.FC<EditorViewProps> = ({
               value={newName}
               onChange={(e) => onNewNameChange(e.target.value)}
               onBlur={onRenameBlur}
-              className="font-medium text-gray-900 dark:text-white bg-transparent px-2 py-1 border-2 border-indigo-500 rounded-md outline-none min-w-[200px]"
+              className="text-sm font-medium text-gray-900 dark:text-white bg-transparent px-2 py-0.5 border-2 border-indigo-500 rounded-md outline-none min-w-[200px]"
               style={{ width: `${Math.max(200, newName.length * 9 + 20)}px` }}
             />
           </form>
         ) : (
           <h1
-            className="font-medium text-gray-900 dark:text-white px-2 py-1 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded cursor-text"
+            className="truncate text-sm font-medium text-gray-900 dark:text-white px-2 py-1 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded cursor-text"
             onDoubleClick={onRenameStart}
+            title={drawingName}
           >
             {drawingName}
           </h1>
         )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-1.5">
         {canEdit ? <SaveStatus state={saveState} /> : null}
         {!canEdit ? (
           <span className="text-xs font-semibold px-2 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
@@ -209,7 +210,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             className="ui-toolbar-button"
             title="Version History"
           >
-            <History size={20} />
+            <History size={18} />
           </button>
         ) : null}
         <button
@@ -218,18 +219,18 @@ export const EditorView: React.FC<EditorViewProps> = ({
           title={autoHideEnabled ? "Disable auto-hide" : "Enable auto-hide"}
         >
           {autoHideEnabled ? (
-            <ChevronUp size={20} />
+            <ChevronUp size={18} />
           ) : (
-            <ChevronDown size={20} />
+            <ChevronDown size={18} />
           )}
         </button>
-        <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
+        <div className="h-5 w-px bg-gray-300 dark:bg-gray-700" />
         <button
           onClick={onExportClick}
           className="ui-toolbar-button"
           title="Export drawing"
         >
-          <Download size={20} />
+          <Download size={18} />
         </button>
       </div>
     </header>
@@ -245,8 +246,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onCanvasDropCapture(event);
       }}
       style={{
-        height: isHeaderVisible ? "calc(100vh - 4rem)" : "100vh",
-        marginTop: isHeaderVisible ? "4rem" : "0",
+        height: isHeaderVisible ? "calc(100vh - 2.75rem)" : "100vh",
+        marginTop: isHeaderVisible ? "2.75rem" : "0",
       }}
     >
       {loadError ? (
